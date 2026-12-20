@@ -42,25 +42,28 @@
   body.capture #hud, body.capture #ui, body.capture #loading, body.clean #hud, body.clean #ui { display: none; }
   body.idle #ui, body.idle #hud { opacity: 0; }
   #g-msg {width:min(85vw,420px);box-sizing:border-box}
+  #g-msg input {width:180px;accent-color:#a6f1ff;cursor:pointer;vertical-align:middle}
+  #g-msg {max-height:92vh;overflow:auto}
   #g-msg button {cursor:pointer;background:#a6f1ff;color:#091929;padding:10px 24px;border:0;border-radius:20px;font:bold 14px system-ui;margin-top:12px}
   #fast {position:fixed;left:50%;top:58%;transform:translateX(-50%);color:#abedff}
   body.capture #fast, #loading[style*="none"] + #fast {display:none}
 </style>
 <script type="importmap">
 { "imports": {
-  "./src/stages/spaceport.js": "./src/stages/spaceport.js?v=flight11",
-  "./src/game.js": "./src/game.js?v=flight11",
-  "./src/stages/iceduel.js": "./src/stages/iceduel.js?v=flight11",
-  "./src/stages/asteroids.js": "./src/stages/asteroids.js?v=flight11",
-  "./src/stages/combat.js": "./src/stages/combat.js?v=flight11",
+  "./src/stages/spaceport.js": "./src/stages/spaceport.js?v=cinema13",
+  "./src/env/asteroids/rocks.js": "./src/env/asteroids/rocks.js?v=cinema13",
+  "./src/game.js": "./src/game.js?v=cinema13",
+  "./src/stages/iceduel.js": "./src/stages/iceduel.js?v=cinema13",
+  "./src/stages/asteroids.js": "./src/stages/asteroids.js?v=cinema13",
+  "./src/stages/combat.js": "./src/stages/combat.js?v=cinema13",
   "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="1080" height="1350"></canvas></div>
 <div id="hud"></div>
-<div id="loading">Loading…</div><a id="fast" href="?quick=1&amp;v=flight11">Quick play · skip takeoff</a>
+<div id="loading">Loading…</div><a id="fast" href="?quick=1&amp;v=cinema13">Quick play · skip takeoff</a>
 <div id="ui" style="display:none"></div>
-<script type="module" src="./src/main.js?v=flight11"></script>
+<script type="module" src="./src/main.js?v=cinema13"></script>
 </body>
 </html>

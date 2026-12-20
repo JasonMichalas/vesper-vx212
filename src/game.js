@@ -34,6 +34,14 @@ export async function startGame({ app, pipeline, q, gpu }) {
     boom: v => { tone(90, 22, 1.7, 0.7 * v, 'sine'); burst(1.6, 2200, 70, 0.55 * v, 'lowpass', 0.5); burst(0.35, 7000, 800, 0.2 * v); }, hurt: () => { tone(160, 50, 0.45, 0.28); burst(0.3, 1200, 200, 0.22); },
     wave: () => { [440, 587, 740].forEach((f, i) => setTimeout(() => tone(f, f * 1.01, 0.5, 0.07, 'triangle'), i * 140)); }, over: () => { tone(220, 40, 2.4, 0.3, 'sawtooth'); } };
 
+  let sensitivity=0.64;
+  try { const saved=Number(localStorage.getItem('vesper.turn')); if(saved>=0.35 && saved<=1) sensitivity=saved; } catch {}
+  const adjust=document.createElement('label');
+  adjust.innerHTML='Steering <output></output><br><input aria-label="Steering sensitivity" type="range" min="35" max="100" step="1">';
+  const slider=adjust.querySelector('input'), readout=adjust.querySelector('output');
+  slider.value=Math.round(sensitivity*100); readout.textContent=slider.value+'%';
+  slider.oninput=()=>{ sensitivity=Number(slider.value)/100; readout.textContent=slider.value+'%'; try {localStorage.setItem('vesper.turn',sensitivity);} catch {} };
+  adjust.onclick=e=>e.stopPropagation();
   const begin = () => { if (mode !== 'menu') return; mode = 'intro'; last=performance.now(); audio(); show(''); cap.style.opacity = 1; cap.innerHTML = 'VX-212 — cleared for takeoff<br><small>Esc to skip</small>'; setTimeout(() => { cap.style.opacity = 0; }, 4500); };
   const toSpace = () => { if (mode === 'space') return; mode = 'space'; space.reset(); use(space); S.started = true; fadeIn = 1; ui.style.display = ''; cap.style.opacity = 0; };
   const jump = () => { if (mode === 'menu') audio(); show(''); toSpace(); fadeIn=0; fade.style.opacity=0; last=performance.now(); };
@@ -41,20 +49,21 @@ export async function startGame({ app, pipeline, q, gpu }) {
   button.textContent = quick ? 'Start combat' : 'Skip to combat';
   button.addEventListener('click',jump);
   if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to shoot. Green brackets mean target lock.<br>On touchscreens, drag to steer and fire.<br>');
-  msg.append(document.createElement('br'),button);
+  msg.append(document.createElement('br'),adjust,document.createElement('br'),button);
   msg.addEventListener('click',e=>{ if(mode==='menu' && e.target!==button) quick ? jump() : begin(); });
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if(e.target===slider && k.startsWith('arrow')) { slider.value=Number(slider.value)+(['arrowup','arrowright'].includes(k)?1:-1); slider.oninput(); return; }
     if (mode === 'menu') { if(e.target===button && (k==='enter'||k===' ')) return; quick ? jump() : begin(); return; }
     if (k === 'escape' && mode === 'intro') { toSpace(); return; }
     if (mode !== 'space') return;
     if (e.repeat && ['p','r','f'].includes(k)) return;
-    if (k === 'p') { paused = !paused; show(paused ? '<b>Paused</b><br>P to resume' : ''); } else if (k === 'r') { s.reset(); S.started = true; paused = false; show(''); }
+    if (k === 'p') { paused = !paused; show(paused ? '<b>Paused</b><br>P to resume<br>' : ''); if(paused) msg.append(adjust); } else if (k === 'r') { s.reset(); S.started = true; paused = false; show(''); }
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); keys.add(k); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
   let drag = null;
   cv.addEventListener('pointerdown', e => { if (mode === 'menu') { quick ? jump() : begin(); return; } if (drag || paused) return;
     cv.setPointerCapture(e.pointerId);
-    drag={ id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,range:Math.min(110,cv.clientWidth*0.22) };
+    drag={ id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,range:Math.min(130,cv.clientWidth*0.26) };
     keys.add('mouse'); });
   addEventListener('pointermove', e => {
     if (!drag || drag.id!==e.pointerId) return;
@@ -76,7 +85,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
     if (paused || (mode==='menu' && lastMode===mode)) { last=now; requestAnimationFrame(loop); return; }
     lastMode=mode;
     const elapsed = Math.max(0, (now-last)/1000); last=now;
-    const dt = Math.min(0.1, elapsed); fpsTime+=elapsed; frames++;
+    const dt = Math.min(0.1, elapsed)*(mode==='space' ? 0.84 : 1); fpsTime+=elapsed; frames++;
     if(fpsTime>=0.6){ fps=frames/fpsTime; fpsTime=0; frames=0; }
     const inSpace = mode === 'space';
     if (mode === 'intro' && !window.__freeze) { t += dt; tIntro += dt; const steps=Math.max(1,Math.ceil(dt*60));
@@ -87,7 +96,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
       const controls = {
         x: axis(['d','arrowright'],['a','arrowleft']) + (drag?.dx || 0),
         y: axis(['w','arrowup'],['s','arrowdown']) - (drag?.dy || 0),
-        roll: axis(['q'],['e']), brake: keys.has('c'),
+        sensitivity, roll: axis(['q'],['e']), brake: keys.has('c'),
         boost: keys.has('shift'), fire: keys.has(' ') || keys.has('mouse')
       };
       // Keep turns and collision sweeps consistent during slower frames.

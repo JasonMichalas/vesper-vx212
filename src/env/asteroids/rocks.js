@@ -420,6 +420,14 @@ export function iceMaterial(renderer, { inst = [0, 0, 0, 1], sunDir, sunCol, env
         vec3 rc = mix(body * 0.5, snow, frost);
         rc = mix(rc, vec3(0.8, 0.9, 0.96), veil * clearIce * 0.45);
         rc *= 0.45 + 0.55 * rAO;
+        // Mineral seams in the ice follow the rock as it turns.
+        float sediment = smoothstep(0.48,0.75,rLo.b*0.52+rMd.g*0.32+rSt*0.16);
+        float stone = smoothstep(0.57,0.84,vVar)*smoothstep(0.12,0.85,sediment+0.32*(1.0-rAO));
+        vec3 basalt = mix(vec3(0.046,0.052,0.066),vec3(0.24,0.176,0.128),rMd.a);
+        rc = mix(rc,basalt*(0.6+0.64*hh)*rAO,stone*0.88);
+        rc *= 1.0-0.28*crack*sediment;
+        clearIce *= 1.0-stone;
+        frost = max(frost,stone);
         diffuseColor.rgb = rc;
       `)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(0.07 + 0.22 * l3.x + 0.3 * veil, 0.62 + 0.3 * l2.x, frost), 0.05, 1.0);`)
@@ -456,7 +464,7 @@ export function iceMaterial(renderer, { inst = [0, 0, 0, 1], sunDir, sunCol, env
         vec3 gn = normalize(Nw + (vec3(ih31(gp + 3.1), ih31(gp + 7.7), ih31(gp + 11.3)) - 0.5) * 1.1);
         float gl = pow(max(dot(reflect(-Vw, gn), iceSun), 0.0), 300.0) * step(0.72, gh) * gFade;
         vec3 hue = 0.6 + 0.4 * cos(6.2832 * (gh * 9.0 + vec3(0.0, 0.33, 0.67)));
-        reflectedLight.indirectSpecular += (sss + through + iceSunCol * hue * gl * 40.0) * iceGain;
+        reflectedLight.indirectSpecular += (sss + through + iceSunCol * hue * gl * 9.0 * (1.0-stone)) * iceGain;
       `);
   };
   m.customProgramCacheKey = () => 'ice4';

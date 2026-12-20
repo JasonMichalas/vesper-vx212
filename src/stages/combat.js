@@ -101,14 +101,27 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.035, 0.04), smoothstep(0.55, 0.8, fbm3(vLP * 4.0 + 20.0)) * 0.7);`);
   };
   const ICE = cfg.ice || null;
-  const rocks = new THREE.InstancedMesh(ICE ? ICE.geos[0].clone() : rockG, ICE ? ICE.mat : rockMat, NA);
-  rocks.castShadow = true; rocks.receiveShadow = true; rocks.frustumCulled = false; scene.add(rocks);
+  const shapes = (ICE ? ICE.geos : [rockG]).map((geo,i,all)=>{
+    const mesh=new THREE.InstancedMesh(geo.clone(),ICE ? ICE.mat : rockMat,Math.ceil((NA-i)/all.length));
+    mesh.castShadow=mesh.receiveShadow=true; mesh.frustumCulled=false;
+    if(ICE) mesh.geometry.setAttribute('aInst',new THREE.InstancedBufferAttribute(new Float32Array(mesh.count*4),4));
+    scene.add(mesh);
+    return mesh;
+  });
   const A = []; const col = new THREE.Color();
   for (let i = 0; i < NA; i++) { const big = i < 12, r = (big ? rnd(34, 62) : rnd(5, 22)) * (cfg.rockScale || 1), a = cfg.orbit ? rnd(cfg.orbit[0], cfg.orbit[1]) : rnd(430, 1500);
     A.push({ r, a, th: rnd(Math.PI * 2), w: (rnd() < 0.85 ? 1 : -1) * 26 / Math.sqrt(a) / 10, tilt: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(-0.35, 0.35), 0, rnd(-0.35, 0.35))), sc: new THREE.Vector3(r * rnd(0.75, 1.25), r * rnd(0.7, 1.1), r * rnd(0.75, 1.25)), ax: rdir(new THREE.Vector3()).clone(), spin: rnd(0.05, 0.5), hp: Math.ceil(r / 5), dead: 0, pos: new THREE.Vector3() });
-    const t = rnd(); rocks.setColorAt(i, col.setRGB(lerp(0.16, 0.3, t), lerp(0.13, 0.22, t), lerp(0.12, 0.2, t))); }
+    const rock=A[i], mesh=shapes[i%shapes.length], slot=Math.floor(i/shapes.length);
+    rock.mesh=mesh; rock.index=slot;
+    const t=rnd();
+    mesh.setColorAt(slot,ICE ? col.setRGB(1,1,1) : col.setRGB(lerp(0.16,0.3,t),lerp(0.13,0.22,t),lerp(0.12,0.2,t)));
+    if(ICE) {
+      mesh.geometry.attributes.aInst.setXYZW(slot,rnd(400),rnd(400),rnd(400),r);
+      rock.w*=0.46*Math.sqrt(16/(r+8));
+      rock.spin=rnd(0.12,0.6)*(rnd()<0.5 ? -1 : 1);
+    }
+  }
 
-  if (ICE) { const inst = new Float32Array(NA * 4); for (let i = 0; i < NA; i++) { inst[i * 4] = rnd(0, 400); inst[i * 4 + 1] = rnd(0, 400); inst[i * 4 + 2] = rnd(0, 400); inst[i * 4 + 3] = A[i].r; rocks.geometry.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 4)); for (let k = 0; k < NA; k++) rocks.setColorAt(k, col.setRGB(1, 1, 1)); } }
   // ---- enemy drones (instanced): dark bladed hull, magenta core
   const NE = 20;
   const hullG = merge([new THREE.ConeGeometry(2.4, 15, 6).rotateZ(-Math.PI / 2), new THREE.ConeGeometry(2.4, 5, 6).rotateZ(Math.PI / 2).translate(-10, 0, 0),
@@ -177,18 +190,23 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pg.setAttribute('aCol', new THREE.BufferAttribute(pCol, 3)); pg.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1));
   const partU = { uScale: { value: 1000 } };
   const parts = new THREE.Points(pg, new THREE.ShaderMaterial({ uniforms: partU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: 'attribute vec3 aCol; attribute float aSize; uniform float uScale; varying vec3 vC; void main(){ vC = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = min(900.0, aSize * uScale / max(1.0, -mv.z)); gl_Position = projectionMatrix * mv; }',
+    vertexShader: 'attribute vec3 aCol; attribute float aSize; uniform float uScale; varying vec3 vC; void main(){ vC = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); if (aSize<=0.0) {gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;} gl_PointSize = min(520.0, aSize * uScale / max(1.0, -mv.z)); gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'varying vec3 vC; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float a = exp(-d * d * 3.5) * (1.0 - d * d); gl_FragColor = vec4(vC * a, 1.0); }' }));
   parts.frustumCulled = false; parts.renderOrder = 5; scene.add(parts);
-  let pi = 0; const FIRE = 0, SPARK = 1, FLASH = 2, SMOKE = 3;
-  const emit = (kind, p, vx, vy, vz, life, size, r, g, b) => { const i = pi; pi = (pi + 1) % NP; pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z; pVel[i * 3] = vx; pVel[i * 3 + 1] = vy; pVel[i * 3 + 2] = vz; pLife[i] = pMax[i] = life; pS0[i] = size; pBase[i * 3] = r; pBase[i * 3 + 1] = g; pBase[i * 3 + 2] = b; pKind[i] = kind; };
+  let pi = 0, particleCount = 0; const FIRE = 0, SPARK = 1, FLASH = 2, SMOKE = 3;
+  const emit = (kind, p, vx, vy, vz, life, size, r, g, b) => { const i = pi; particleCount=Math.max(particleCount,i+1); pi = (pi + 1) % NP; pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z; pVel[i * 3] = vx; pVel[i * 3 + 1] = vy; pVel[i * 3 + 2] = vz; pLife[i] = pMax[i] = life; pS0[i] = size; pBase[i * 3] = r; pBase[i * 3 + 1] = g; pBase[i * 3 + 2] = b; pKind[i] = kind; };
 
   // ---- debris chunks and shockwave rings
-  const ND = 420, chunkG = new THREE.TetrahedronGeometry(1, 1);
-  const chunks = new THREE.InstancedMesh(chunkG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.3 }), ND); chunks.frustumCulled = false; chunks.castShadow = true; scene.add(chunks);
-  const D = Array.from({ length: ND }, () => ({ life: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), ax: new THREE.Vector3(1, 0, 0), ang: 0, w: 0, s: 1 })); let di = 0;
+  const ND = 420, chunkG = ICE ? ICE.geos[1].clone() : new THREE.TetrahedronGeometry(1, 1);
+  if (ICE) {
+    const seeds=new Float32Array(ND*4);
+    for(let i=0;i<ND;i++) seeds.set([i*37%397,i*73%383,i*101%379,6],i*4);
+    chunkG.setAttribute('aInst',new THREE.InstancedBufferAttribute(seeds,4));
+  }
+  const chunks = new THREE.InstancedMesh(chunkG, ICE ? ICE.mat : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.3 }), ND); chunks.frustumCulled = false; chunks.castShadow = false; chunks.count=0; scene.add(chunks);
+  const D = Array.from({ length: ND }, (_,id) => ({ id, life: 0, tint: new THREE.Color(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), ax: new THREE.Vector3(1, 0, 0), ang: 0, w: 0, s: 1 })); let di = 0;
   for (let i = 0; i < ND; i++) chunks.setColorAt(i, col.setRGB(0.3, 0.26, 0.24));
-  const NR = 8, rings = Array.from({ length: NR }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 72), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return { m, life: 0, max: 1, size: 1, c: new THREE.Color() }; }); let ri = 0;
+  const NR = 8, rings = Array.from({ length: NR }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 96), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return { m, life: 0, max: 1, size: 1, c: new THREE.Color() }; }); let ri = 0;
 
   const S = { pos: START.clone(), yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, started: false, boost: 0, shake: 0, flash: 0, heat: 0, cool: 0, gun: 1, left: 0, events: [], waveT: 2.5, warn: false, hurt: 0, dead: false };
   let cinFov = 34, cinFst = 2.8, cinFocus = 0; const cinUp = new THREE.Vector3(0, 1, 0); const plumeL = new THREE.PointLight(0xff8a40, 0, 160, 1.7); scene.add(plumeL);
@@ -208,20 +226,55 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
   const placeCraft = (obj, p, dir, bank, sc) => { obj.visible = true; obj.position.copy(p); q1.setFromUnitVectors(X, dir); q1.multiply(new THREE.Quaternion().setFromAxisAngle(X, bank)); obj.quaternion.copy(q1); obj.scale.setScalar(sc); };
 
   // one explosion = flash + fireball + sparks + embers + shockwave + debris + light + camera kick
-  function boom(p, s, energy) {
-    emit(FLASH, p, 0, 0, 0, 0.28, s * 16, 9, 7, 5); emit(FLASH, p, 0, 0, 0, 0.7, s * 30, energy ? 1.6 : 1.2, energy ? 0.3 : 0.6, energy ? 1.4 : 0.25);
-    for (let i = 0; i < 46; i++) { rdir(v1).multiplyScalar(s * rnd(3, 34)); emit(FIRE, v2.copy(p).addScaledVector(v1, 0.03), v1.x, v1.y, v1.z, rnd(0.5, 1.7), s * rnd(1.8, 4.6), 7, 2.6, 0.55); }
+  const originFX=new THREE.Vector3(), drift=new THREE.Vector3();
+  // Break the moving ice into a few large plates and a halo of small chips.
+  // All fragments inherit orbital motion so the burst travels with the rock.
+  function shatter(a, dt) {
+    const radius=a.r, p=a.pos, size=Math.sqrt(radius);
+    drift.subVectors(p,a.old).divideScalar(Math.max(dt,0.001));
+    for(let i=0;i<32;i++){
+      const d=D[di]; di=(di+1)%ND;
+      rdir(d.ax); rdir(d.vel);
+      const plate=i<9;
+      d.pos.copy(p).addScaledVector(d.vel,radius*rnd(0.18,0.72));
+      d.vel.multiplyScalar(size*(plate ? rnd(3,6) : rnd(6,13))).add(drift);
+      d.life=rnd(1.65,3.4); d.ang=rnd(Math.PI*2); d.w=rnd(-3,3);
+      d.s=radius*(plate ? rnd(0.21,0.42) : rnd(0.045,0.17));
+      d.flat=rnd(0.25,0.65); d.long=rnd(0.85,1.55);
+      d.tint.setRGB(0.6,0.82,1).multiplyScalar(rnd(0.65,1.2));
+    }
+    for(let i=0;i<94;i++){
+      const dust=i<20;
+      rdir(v1); v2.copy(p).addScaledVector(v1,radius*rnd(0.35,0.95));
+      v1.multiplyScalar(size*(dust ? rnd(2,6) : rnd(7,24))).add(drift);
+      if(dust) emit(SMOKE,v2,v1.x,v1.y,v1.z,rnd(0.65,1.5),radius*rnd(0.45,0.9),0.11,0.23,0.33);
+      else emit(SPARK,v2,v1.x,v1.y,v1.z,rnd(0.5,1.5),size*rnd(0.16,0.34),1.2,2.4,3.8);
+    }
+    emit(FLASH,p,drift.x,drift.y,drift.z,0.42,radius*2.7,0.65,1.25,1.8);
+    impact(p,clamp(radius/9,0.9,4.2),true);
+  }
+  function impact(p,s,ice){
+    const dist=p.distanceTo(camera.position), strength=clamp(s*45/(dist+60));
+    S.shake=Math.min(0.7,S.shake+strength*0.52);
+    S.flash=Math.max(S.flash,strength);
+    flashL.color.setHex(ice ? 0x96deff : 0xffa050);
+    flashL.position.copy(p); flashL.intensity=(ice ? 3600 : 8100)*s;
+    S.events.push(['boom',clamp(s/3,0.2,1)*clamp(600/(dist+100))]);
+  }
+  function boom(position, s, energy) {
+    const p=originFX.copy(position);
+    emit(FLASH, p, 0, 0, 0, 0.32, s * 13, 3.2, 2.4, 1.6); emit(FLASH, p, 0, 0, 0, 0.7, s * 30, energy ? 1.6 : 1.2, energy ? 0.3 : 0.6, energy ? 1.4 : 0.25);
+    for (let i = 0; i < 29; i++) { rdir(v1).multiplyScalar(s * rnd(3, 34)); emit(FIRE, v2.copy(p).addScaledVector(v1, 0.105), v1.x, v1.y, v1.z, rnd(0.5, 1.7), s * rnd(1.8, 4.6), 3.7, 1.35, 0.32); }
     for (let i = 0; i < 26; i++) { rdir(v1).multiplyScalar(s * rnd(2, 16)); emit(SMOKE, p, v1.x, v1.y, v1.z, rnd(1.4, 3.2), s * rnd(3, 6), 0.5, 0.2, 0.09); }
-    for (let i = 0; i < 170; i++) { rdir(v1).multiplyScalar(s * rnd(30, 190)); const e = energy && i % 2; emit(SPARK, p, v1.x, v1.y, v1.z, rnd(0.4, 1.9), rnd(0.5, 1.3) * Math.sqrt(s), e ? 10 : 12, e ? 1.2 : 6.5, e ? 8 : 1.8); }
+    for (let i = 0; i < 96; i++) { rdir(v1).multiplyScalar(s * rnd(20, 112)); const e = energy && i % 2; emit(SPARK, p, v1.x, v1.y, v1.z, rnd(0.4, 1.9), rnd(0.5, 1.3) * Math.sqrt(s), e ? 10 : 12, e ? 1.2 : 6.5, e ? 8 : 1.8); }
     const r = rings[ri]; ri = (ri + 1) % NR; r.life = r.max = 0.75; r.size = s * 24; r.m.position.copy(p); r.m.visible = true; r.c.setRGB(energy ? 2.2 : 4, energy ? 2.0 : 2.0, energy ? 2.6 : 0.8);
-    const n = Math.round(10 + s * 5); for (let i = 0; i < n; i++) { const d = D[di]; di = (di + 1) % ND; d.life = rnd(2.5, 5); d.pos.copy(p); rdir(d.vel).multiplyScalar(s * rnd(12, 80)); rdir(d.ax); d.ang = 0; d.w = rnd(2, 9); d.s = s * rnd(0.35, 1.5); }
-    const dist = p.distanceTo(camera.position); S.shake = Math.min(1.6, S.shake + s * 55 / (dist + 30)); S.flash = Math.max(S.flash, Math.min(1, s * 80 / (dist + 40)));
-    flashL.position.copy(p); flashL.intensity = 60000 * s; S.events.push(['boom', clamp(s / 3, 0.2, 1) * clamp(600 / (dist + 100))]);
+    const n = Math.round(10 + s * 5); for (let i = 0; i < n; i++) { const d = D[di]; di = (di + 1) % ND; d.tint.setRGB(0.32,0.29,0.27); d.flat=0.7; d.long=1.2; d.life = rnd(2.5, 5); d.pos.copy(p); rdir(d.vel).multiplyScalar(s * rnd(12, 80)); rdir(d.ax); d.ang = 0; d.w = rnd(2, 9); d.s = s * rnd(0.35, 1.5); }
+    impact(p,s,false);
   }
   const sparks = (p, n, r, g, b, sp = 60) => { for (let i = 0; i < n; i++) { rdir(v1).multiplyScalar(rnd(sp * 0.2, sp)); emit(SPARK, p, v1.x, v1.y, v1.z, rnd(0.2, 0.6), rnd(0.4, 0.9), r, g, b); } };
   function spawnWave() {
     S.wave++; const n = Math.min(NE, 2 + S.wave * 2); let k = 0;
-    for (const e of E) { if (k >= n) break; if (e.alive) continue; k++; e.alive = true; e.kind = cfg.noDrones || (cfg.raiders !== false && S.wave >= 2 && k % 2 === 0) ? 1 : 0; e.hp = (e.kind ? 4 : 3) + Math.floor(S.wave / 3); e.cool = rnd(1, 3); e.mode = 0; e.timer = 0; e.hit = 0;
+    for (const e of E) { if (k >= n) break; if (e.alive) continue; k++; e.alive = true; e.kind = cfg.noDrones || (cfg.raiders !== false && S.wave >= 2 && k % 2 === 0) ? 1 : 0; e.hp = cfg.belt ? 2+Math.min(3,Math.floor(S.wave/3)) : (e.kind ? 4 : 3) + Math.floor(S.wave / 3); e.cool = rnd(1, 3); e.mode = 0; e.timer = 0; e.hit = 0;
       do { rdir(e.pos).multiplyScalar(rnd(900, 1500)); e.pos.y = Math.abs(e.pos.y) * 0.45; e.pos.add(C0); e.pos.y = Math.max(e.pos.y, FLOOR + 60); } while (e.pos.distanceTo(S.pos) < 650);
       // Give a new pilot an immediate firing opportunity on a clear approach.
       if (cfg.belt && S.wave===1 && k===1 && !stage.auto) {
@@ -248,7 +301,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
     return mesh.geometry.boundingSphere;
   };
   for (const a of A) {
-    const sphere = bounds(rocks);
+    const sphere = bounds(a.mesh);
     a.body = (sphere.radius + sphere.center.length()) * Math.max(a.sc.x, a.sc.y, a.sc.z);
     a.old = new THREE.Vector3();
   }
@@ -287,12 +340,36 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       }
   };
   // First sphere entry in relative motion, including a fast boost or a moving rock.
+  // Refine bullet contacts against the spinning mesh. The conservative
+  // sphere remains useful for steering, but the bolt must reach the ice.
+  const hitMesh=new THREE.Mesh(rockG,rockMat), ray=new THREE.Raycaster(), contacts=[];
+  const relativeStart=new THREE.Vector3();
+  const surfaceTime=(a,p,q)=>{
+    a.mesh.getMatrixAt(a.index,hitMesh.matrixWorld);
+    hitMesh.geometry=a.mesh.geometry;
+    relativeStart.subVectors(p,a.old).add(a.pos);
+    ray.ray.origin.copy(relativeStart);
+    ray.ray.direction.subVectors(q,relativeStart);
+    ray.far=ray.ray.direction.length();
+    if(ray.far<1e-6) return 2;
+    ray.ray.direction.normalize();
+    contacts.length=0; hitMesh.raycast(ray,contacts);
+    let first=2;
+    for(const c of contacts) first=Math.min(first,c.distance/ray.far);
+    return first;
+  };
   const trace = (p, q, rad, moving=false) => {
     let hit = null, t = 2;
     nearby(p,q,rad,a => {
       const start = moving && a.old ? a.old : a.pos;
       vp.subVectors(p,start); vq.subVectors(q,a.pos).sub(vp);
       const c = vp.lengthSq() - (a.body+rad)**2, b = vp.dot(vq);
+      if (moving && rad===0 && a.mesh) {
+        if (c>0 && (b>=0 || b*b<vq.lengthSq()*c)) return;
+        const u=surfaceTime(a,p,q);
+        if(u<t){hit=a;t=u;}
+        return;
+      }
       if (c <= 0) { if (!rad || b < 0) { hit=a; t=0; } return; }
       if (b >= 0) return;
       const d = vq.lengthSq(), disc = b*b-d*c;
@@ -386,9 +463,13 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
   };
   const stage = {
     scene, camera, views: { chase: {} }, state: S, fighter, enemies: E,
-    look: { exposure: 1.05, bloom: 0.2, grain: 0.02, ca: 0.016, vignette: 0.55, contrast: 1.14, sat: 1.28, lift: [0, 0.012, 0.03], gain: [1.04, 1.0, 0.95] },
+    look: { exposure: 1.05, bloom: 0.2, grain: cfg.belt ? 0.007 : 0.02, ca: cfg.belt ? 0.004 : 0.016, vignette: 0.55, contrast: 1.14, sat: 1.28, lift: [0, 0.012, 0.03], gain: [1.04, 1.0, 0.95] },
     setView() {}, setParams() {},
-    reset() { S.t = 0; S.turn=0; S.lift=0; S.bump=-1; S.lock=null; S.cool=0; S.events.length=0; S.shown=false; S.sight=sight; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); attitude.setFromAxisAngle(Y,S.yaw); S.spin=0; S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / 5); } },
+    reset() { S.t = 0;
+      pi=particleCount=di=0; pLife.fill(0); pSize.fill(0); flashL.intensity=0;
+      for(const d of D) d.life=0;
+      for(const ring of rings) ring.m.visible=false;
+      S.turn=0; S.lift=0; S.bump=-1; S.lock=null; S.cool=0; S.events.length=0; S.shown=false; S.sight=sight; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); attitude.setFromAxisAngle(Y,S.yaw); S.spin=0; S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / (cfg.belt ? 8 : 5)); } },
     step(dt, inp) { S.grace = Math.max(0, (S.grace || 0) - dt);
       S.t = (S.t || 0) + dt;
       if (S.over) inp = { x: 0, y: 0, boost: false, fire: false };
@@ -412,12 +493,12 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       S.gear = lerp(S.gear ?? 0, S.phase === 'takeoff' && S.pos.y - START.y < 14 ? 1 : 0, 1 - Math.exp(-dt * 1.4));
       // ---- asteroids
       for (let i = 0; i < NA; i++) { const a = A[i];
-        if (a.dead > 0) { a.dead -= dt; if (a.dead <= 0) { a.hp = Math.ceil(a.r / 5); a.dead = 0; } }
+        if (a.dead > 0) { a.dead -= dt; if (a.dead <= 0) { a.hp = Math.ceil(a.r / (cfg.belt ? 8 : 5)); a.dead = 0; } }
         a.old.copy(a.pos); a.th += a.w * dt; a.pos.set(Math.cos(a.th) * a.a, 0, Math.sin(a.th) * a.a).applyQuaternion(a.tilt).add(cfg.orbit ? C0 : OC);
         if (S.t <= dt) a.old.copy(a.pos);
-        q1.setFromAxisAngle(a.ax, a.th * 8 * a.spin + i); m4.compose(a.pos, q1, a.dead > 0 ? zero : a.sc); rocks.setMatrixAt(i, m4);
+        q1.setFromAxisAngle(a.ax, a.th * 8 * a.spin + i); m4.compose(a.pos, q1, a.dead > 0 ? zero : a.sc); a.mesh.setMatrixAt(a.index,m4);
       }
-      rocks.instanceMatrix.needsUpdate = true;
+      for (const mesh of shapes) mesh.instanceMatrix.needsUpdate=true;
       for (const a of orbiters) a.pos.copy(a.local).applyQuaternion(cfg.satellites.quaternion).add(cfg.satellites.position);
       // ---- player
       const k = 1 - Math.exp(-dt * 4.5);
@@ -426,12 +507,13 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0)>ARENA_R || S.pos.y<FLOOR+40);
       if (manual) {
         const rise = clamp(inp.y,-1,1), spin = clamp(inp.roll || 0,-1,1);
-        const smooth = (old,goal) => lerp(old||0,goal,1-Math.exp(-dt*(!goal ? 24 : old*goal<0 ? 20 : 13)));
+        const smooth = (old,goal) => lerp(old||0,goal,1-Math.exp(-dt*(!goal ? 24 : old*goal<0 ? 17 : 10)));
         S.turn=smooth(S.turn,steer);
         S.lift=smooth(S.lift,rise);
         S.spin=smooth(S.spin,spin);
-        const rate=(inp.brake ? 2.45 : 2.05)/Math.max(1,Math.hypot(S.turn,S.lift));
-        localRate.set(3.35*S.spin,-rate*S.turn,rate*S.lift);
+        const sensitivity=clamp(inp.sensitivity ?? 0.64,0.35,1);
+        const rate=sensitivity*(inp.brake ? 2.45 : 2.05)/Math.max(1,Math.hypot(S.turn,S.lift));
+        localRate.set(3.35*sensitivity*S.spin,-rate*S.turn,rate*S.lift);
         const omega=localRate.length();
         if (omega>1e-7) attitude.multiply(q1.setFromAxisAngle(localRate.divideScalar(omega),omega*dt)).normalize();
         fwd.copy(X).applyQuaternion(attitude);
@@ -492,7 +574,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       // Hold a visible target through small steering corrections, then lead
       // from each alternating muzzle instead of the centre of the hull.
       const speed = 1050 + S.speed;
-      let target=null, best=0.978;
+      let target=null, best=manual ? 0.961 : 0.978;
       for (const e of E) if (e.alive) {
         v1.subVectors(e.pos,S.pos);
         const d=v1.length();
@@ -526,7 +608,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         v1.copy(e.aim).sub(e.pos).normalize(); const md = HAS_PLANET ? e.pos.distanceTo(PCEN) : 1e9; if (e.pos.y < FLOOR + 90) v1.y += 0.8; if (md < MOON_R + 260) v1.addScaledVector(v2.copy(e.pos).sub(PCEN).normalize(), (MOON_R + 260 - md) / 90).normalize();
         avoidRocks(e.pos, e.dir, 10, 280, avoidV); if (avoidV.lengthSq() > 0) v1.addScaledVector(avoidV, 1.6).normalize(); const ang = Math.acos(clamp(v1.dot(e.dir), -1, 1)); if (ang > 1e-3) e.dir.lerp(v1, Math.min(1, (1.25 + S.wave * 0.04 + (e.kind ? 0.6 : 0)) * dt / ang)).normalize();
         e.pos.addScaledVector(e.dir, (e.mode ? 150 : 118) * (e.kind ? 1.12 : 1) * dt); rockPush(e.pos, 10);
-        if (e.mode === 0 && !S.over && dist < 850 && ang < 0.1 && e.cool <= 0 && !blocked(e.pos, S.pos)) { e.cool = e.burst > 0 ? 0.14 : rnd(1.1, 2.2); e.burst = e.burst > 0 ? e.burst - 1 : 3;
+        if (e.mode === 0 && !S.over && dist < 850 && ang < 0.1 && e.cool <= 0 && !blocked(e.pos, S.pos)) { e.cool = e.burst > 0 ? 0.14 : rnd(1.1, 2.2); e.burst = e.burst > 0 ? e.burst - 1 : (manual ? 2 : 3);
           v2.copy(S.pos).addScaledVector(fwd, S.speed * dist / 360).sub(e.pos).normalize().addScaledVector(rdir(v3), 0.018).normalize(); if (e.kind) { for (const sd of [-1, 1]) { v1.set(2, 0, sd * 9).applyQuaternion(q1.setFromUnitVectors(X, e.dir)); shoot(v3.copy(e.pos).add(v1), v2, 380, false); } } else shoot(v3.copy(e.pos).addScaledVector(e.dir, 9), v2, 360, false); S.events.push(['eshot', clamp(500 / (dist + 50))]); }
         q1.setFromUnitVectors(X, e.dir); if (e.kind) { m4.compose(e.pos, q1, one); raiders.setMatrixAt(i, m4); raidCores.setMatrixAt(i, m4); m4.compose(zero, q1.identity(), zero); drones.setMatrixAt(i, m4); cores.setMatrixAt(i, m4); } else { m4.compose(e.pos, q1, one); drones.setMatrixAt(i, m4); cores.setMatrixAt(i, m4); m4.compose(zero, q1.identity(), zero); raiders.setMatrixAt(i, m4); raidCores.setMatrixAt(i, m4); }
         if (RAND() < dt * 40) emit(FIRE, v2.copy(e.pos).addScaledVector(e.dir, -12), 0, 0, 0, 0.35, 2.2, 5, 0.4, 3); }
@@ -574,27 +656,53 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         if (!gone && b.mine && CAP.alive && capHit(b.pos, v3, b.pos)) { gone = true; CAP.hp--; sparks(b.pos, 12, 10, 5, 2, 90); emit(FLASH, b.pos, 0, 0, 0, 0.1, 10, 9, 5, 2); S.events.push(['hit', 1]); if (RAND() < 0.12) boom(b.pos, 0.9, false); }
         else if (!gone && b.mine) { for (const e of E) if (e.alive && segHit(v3, b.pos, e.pos, e.kind ? 9 : 11)) { gone = true; e.hp--; e.hit = 1; sparks(b.pos, 22, 10, 2, 8, 110); S.events.push(['hit', 1]);
             if (e.hp <= 0) { e.alive = false; S.kills++; S.score += 100 * S.wave; boom(e.pos, 2.3, true); } break; } }
-        else if (!gone && !S.over && segHit(v3, b.pos, S.pos, 6.5)) { gone = true; hurt(9); }
+        else if (!gone && !S.over && segHit(v3, b.pos, S.pos, 6.5)) { gone = true; hurt(manual ? 6 : 9); }
         if (!gone && cover) {
           const a=cover.rock;
-          gone=true; sparks(b.pos,8,9,6,3,70);
+          gone=true;
+          if (a.mesh && ICE) {
+            normal.subVectors(b.pos,a.pos).normalize();
+            drift.subVectors(a.pos,a.old).divideScalar(Math.max(dt,0.001));
+            for(let n=0;n<11;n++){
+              rdir(v1).multiplyScalar(rnd(4,19)).addScaledVector(normal,rnd(20,36)).add(drift);
+              emit(SPARK,b.pos,v1.x,v1.y,v1.z,rnd(0.28,0.78),rnd(0.48,1.3),1.6,3.8,5.5);
+            }
+            emit(SMOKE,b.pos,drift.x,drift.y,drift.z,0.5,4.2,0.48,0.78,1.1);
+          } else sparks(b.pos,8,9,6,3,70);
           if (b.mine && a.hp && --a.hp<=0) {
-            a.dead=30; S.score+=10*Math.ceil(a.r/5); boom(a.pos,clamp(a.r/9,0.9,4.2),false);
+            a.dead=30; S.score+=10*Math.ceil(a.r/5); shatter(a,dt);
+            a.mesh.setMatrixAt(a.index,m4.makeScale(0,0,0));
           }
         }
         if (gone) b.life = 0;
         q1.setFromUnitVectors(X, v1.copy(b.vel).normalize()); m4.compose(b.pos, q1, b.life > 0 ? one : zero); bolts.setMatrixAt(i, m4); }
       bolts.instanceMatrix.needsUpdate = true;
       // ---- particles
-      for (let i = 0; i < NP; i++) { if (pLife[i] <= 0) { if (pSize[i] !== 0) pSize[i] = 0; continue; }
+      pg.setDrawRange(0,particleCount);
+      for (let i = 0; i < particleCount; i++) { if (pLife[i] <= 0) { if (pSize[i] !== 0) pSize[i] = 0; continue; }
         pLife[i] -= dt; const kk = Math.max(0, pLife[i] / pMax[i]), j = i * 3, kind = pKind[i], drag = Math.exp(-dt * (kind === SPARK ? 1.1 : 2.6));
         pPos[j] += pVel[j] * dt; pPos[j + 1] += pVel[j + 1] * dt; pPos[j + 2] += pVel[j + 2] * dt; pVel[j] *= drag; pVel[j + 1] *= drag; pVel[j + 2] *= drag;
         let I = kk, gk = 1, bk = 1, sz = pS0[i];
         if (kind === FIRE) { I = kk * kk; gk = 0.25 + 0.75 * kk; bk = kk * kk; sz *= 1 + (1 - kk) * 1.7; } else if (kind === FLASH) { I = kk * kk; sz *= 1.2 - 0.2 * kk; } else if (kind === SMOKE) { I = Math.sin(kk * Math.PI) * 0.55; sz *= 1 + (1 - kk) * 2.5; } else { I = Math.min(1, kk * 3); }
         pCol[j] = pBase[j] * I; pCol[j + 1] = pBase[j + 1] * I * gk; pCol[j + 2] = pBase[j + 2] * I * bk; pSize[i] = pLife[i] > 0 ? sz : 0; }
       pg.attributes.position.needsUpdate = pg.attributes.aCol.needsUpdate = pg.attributes.aSize.needsUpdate = true;
-      for (let i = 0; i < ND; i++) { const d = D[i]; if (d.life <= 0) { m4.compose(zero, q1.identity(), zero); chunks.setMatrixAt(i, m4); continue; } d.life -= dt; d.pos.addScaledVector(d.vel, dt); d.ang += d.w * dt; q1.setFromAxisAngle(d.ax, d.ang); const s = d.s * Math.min(1, d.life); m4.compose(d.pos, q1, v1.set(s, s * 0.7, s * 1.2)); chunks.setMatrixAt(i, m4); }
-      chunks.instanceMatrix.needsUpdate = true;
+      // Pack active shards so empty pool slots cost no vertex processing.
+      chunks.count=0;
+      for (const d of D) {
+        if (d.life<=0) continue;
+        d.life-=dt;
+        if(d.life<=0) continue;
+        d.pos.addScaledVector(d.vel,dt); d.ang+=d.w*dt;
+        q1.setFromAxisAngle(d.ax,d.ang);
+        const u=clamp(d.life/0.85), size=d.s*u*u*(3-2*u);
+        m4.compose(d.pos,q1,v1.set(size,size*d.flat,size*d.long));
+        chunks.setMatrixAt(chunks.count,m4);
+        if (ICE) chunkG.attributes.aInst.setXYZW(chunks.count,d.id*37%397,d.id*73%383,d.id*101%379,Math.max(1,d.s));
+        chunks.setColorAt(chunks.count++,d.tint);
+      }
+      if (ICE) chunkG.attributes.aInst.needsUpdate=true;
+      chunks.instanceColor.needsUpdate=true;
+      chunks.instanceMatrix.needsUpdate=true;
       for (const r of rings) { if (!r.m.visible) continue; r.life -= dt; const kk = 1 - r.life / r.max; if (r.life <= 0) { r.m.visible = false; continue; } r.m.scale.setScalar(r.size * (0.08 + Math.pow(kk, 0.55))); r.m.material.color.copy(r.c).multiplyScalar((1 - kk) * (1 - kk)); }
       flashL.intensity *= Math.exp(-dt * 9); S.shake *= Math.exp(-dt * 3.5); S.flash *= Math.exp(-dt * 5); S.hurt *= Math.exp(-dt * 3);
       // ---- chase camera
@@ -631,12 +739,12 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         if (S.pos.y - START.y < 4 && S.speed > 8) for (let i = 0; i < 4; i++) { v3.set(-3, -2.3, (i % 2 ? 1 : -1) * 1.1).applyQuaternion(ship.quaternion).add(S.pos); rdir(v1).multiplyScalar(5); v1.y = Math.abs(v1.y) * 1.2 + 2; v1.addScaledVector(fwd, -S.speed * 0.25);
           emit(SMOKE, v3, v1.x, v1.y, v1.z, rnd(0.9, 1.8), rnd(6, 11), 0.9, 0.62, 0.58); }
       } else plumeL.intensity = 0;
-      camera.position.copy(camPos).add(v1.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(S.shake * 0.55)); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
+      camera.position.copy(camPos).add(v1.set(Math.sin(S.t*21),Math.sin(S.t*26),Math.cos(S.t*18)).multiplyScalar(S.shake * 0.22)); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
       camera.fov = cinema ? cinFov : 38 + S.boost * 10; camera.userData.lens = cinema ? { fstop: cinFst, focus: cinFocus || camera.position.distanceTo(S.pos), dofScale: 1.0 } : { fstop: 2.4, focus: camera.position.distanceTo(S.pos), dofScale: 1.0 }; camera.updateProjectionMatrix();
       for (const r of rings) if (r.m.visible) r.m.quaternion.copy(camera.quaternion);
       cam.pos.copy(camera.position); cam.quat.copy(camera.quaternion); cam.up.copy(camera.up); cam.fov = camera.fov; cam.lens = camera.userData.lens;
       dome.position.copy(camera.position); domeU.uCam.value.copy(camera.position); partU.uScale.value = H / (2 * Math.tan(camera.fov * Math.PI / 360));
-      stage.look.bloom = 0.2 + S.flash * 0.3; stage.look.exposure = 1.0 + S.flash * 0.35;
+      stage.look.bloom = (manual ? 0.145 : 0.2) + S.flash * 0.06; stage.look.exposure = 1.0 + S.flash * 0.06;
     },
     begin(t, info) { applyCam(); if (base && base.begin) base.begin(t, info); applyCam(); },
     update(t) { domeU.uT.value = t; if (base) base.update(t); fighter.throttle = (S.phase === 'takeoff' ? 0.35 + 0.65 * Math.min(1, (S.t0 || 0) / 4) : 0.5 + 0.5 * S.boost); fighter.gear = S.gear ?? 0; fighter.update(t); if (base) applyCam(); },
