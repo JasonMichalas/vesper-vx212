@@ -9,6 +9,12 @@ if (!['fly', 'stage', 'capture'].some(key => q.has(key))) {
     if (!q.has(key)) q.set(key, value);
   }
 }
+if(q.has('fly') && !q.has('voyage')){
+  document.body.classList.add('flight');
+  if(innerWidth>=innerHeight && !new URLSearchParams(location.search).has('w')){
+    q.set('w','1280');q.set('h','720');
+  }
+}
 if(q.has('voyage')){q.set('w','1280');q.set('h','720');q.set('tex','1024');}
 const W = +(q.get('w') || 1080), H = +(q.get('h') || 1350);
 const canvas = document.getElementById('c');
@@ -18,6 +24,12 @@ if (q.has('capture')) document.body.classList.add('capture');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
 renderer.setSize(W, H, false);
+if(q.has('fly')){
+  canvas.style.aspectRatio=W+'/'+H;
+  canvas.style.width='min(100vw,'+(100*W/H)+'vh)';
+  canvas.style.height='auto';
+  canvas.style.touchAction='none';
+}
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping;

@@ -9,7 +9,7 @@ export async function startVoyage({app,pipeline,q}) {
   load.textContent=gate?'Lighting the core…':'Powering the deck lights…';
   st.setView(gate?'shot':'landing');
   const bar=document.createElement('section');bar.id='bridge';
-  bar.innerHTML='<div><strong></strong><small></small></div><button></button><a href="?quick=1&v=hel14">Combat ↗</a>';
+  bar.innerHTML='<div><strong></strong><small></small></div><button></button><a href="?quick=1&v=ice15">Combat ↗</a>';
   document.body.append(bar);
   const title=bar.querySelector('strong'), hint=bar.querySelector('small'), button=bar.querySelector('button');
   const keys=new Set();
@@ -35,7 +35,7 @@ export async function startVoyage({app,pipeline,q}) {
       mode='run';play();
       label('TRANSIT','A / D to roll through the tunnel','Hold');
     }else if(mode==='end'){
-      location.href=gate?'?quick=1&v=hel14':'?voyage=gate&v=hel14';
+      location.href=gate?'?quick=1&v=ice15':'?voyage=gate&v=ice15';
     }else {
       stopped=!stopped;button.textContent=stopped?'Resume':'Hold';
       if(stopped)track.pause();else play();
@@ -45,7 +45,7 @@ export async function startVoyage({app,pipeline,q}) {
   addEventListener('keydown',e=>{
     const k=e.key.toLowerCase();
     if(k===' '||k==='enter'){if(e.target.tagName==='A')return;e.preventDefault();if(!e.repeat)advance();return;}
-    if(k==='escape'){location.href='?quick=1&v=hel14';return;}
+    if(k==='escape'){location.href='?quick=1&v=ice15';return;}
     if(k.startsWith('arrow')) e.preventDefault();
     keys.add(k);
   });

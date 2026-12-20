@@ -568,6 +568,21 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
           if (S.t-S.bump>1) { S.bump=S.t; hurt(6); sparks(S.pos,16,9,6,3,70); S.events.push(['bump',1]); }
         }
       }
+      // Keep the pilot outside the moving cruiser's hull and nacelles.
+      if (manual && CAP.alive && S.pos.distanceToSquared(CAP.pos)<380*380) {
+        for (let i=0;i<CAP.sph.length;i++) {
+          const hull=CAP.sph[i], clearance=CAP_SPH[i][3]+13;
+          vn.subVectors(S.pos,hull);
+          if(vn.lengthSq()>=clearance*clearance) continue;
+          if(vn.lengthSq()<1e-8)vn.copy(Y);
+          vn.normalize();
+          S.pos.copy(hull).addScaledVector(vn,clearance);
+          normal.copy(fwd).addScaledVector(vn,Math.max(0,-fwd.dot(vn))+.55).normalize();
+          pointToward(normal,dt*2.7);
+          ship.quaternion.copy(attitude).multiply(q1.setFromAxisAngle(X,S.roll));
+          S.speed=Math.max(32,S.speed*Math.exp(-dt*7));
+        }
+      }
       ship.position.copy(S.pos);
       if (!S.over) S.shield = Math.min(100, S.shield + dt * 2.5);
       if (!S.over && HAS_PLANET && S.pos.distanceTo(PCEN) < MOON_R + 14) hurt(1000); if (S.phase !== 'takeoff' && S.pos.y < FLOOR + 6) { S.pos.y = FLOOR + 6; S.pitch = Math.max(S.pitch, 0.2); if (!S.over) hurt(20 * dt + 0.4); }
@@ -706,12 +721,12 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       for (const r of rings) { if (!r.m.visible) continue; r.life -= dt; const kk = 1 - r.life / r.max; if (r.life <= 0) { r.m.visible = false; continue; } r.m.scale.setScalar(r.size * (0.08 + Math.pow(kk, 0.55))); r.m.material.color.copy(r.c).multiplyScalar((1 - kk) * (1 - kk)); }
       flashL.intensity *= Math.exp(-dt * 9); S.shake *= Math.exp(-dt * 3.5); S.flash *= Math.exp(-dt * 5); S.hurt *= Math.exp(-dt * 3);
       // ---- chase camera
-      if (manual) upv.copy(Y).applyAxisAngle(X,S.roll*0.25).applyQuaternion(attitude);
+      if (manual) upv.copy(Y).applyAxisAngle(X,S.roll*0.19).applyQuaternion(attitude);
       else upv.copy(Y).applyQuaternion(ship.quaternion).lerp(Y,0.55).normalize();
-      look.copy(S.pos).addScaledVector(fwd, -(30 + S.boost * 8)).addScaledVector(upv, 4.6);
+      look.copy(S.pos).addScaledVector(fwd, -((manual && W>H ? 36 : 30) + S.boost * 7)).addScaledVector(upv, manual && W>H ? 7 : 4.6);
       const directed = !!stage.direct; const cinema = directed || (S.phase === 'takeoff' && cfg.takeoff);   // opening shot: trackside, then a swinging chase
       if (!cinema) { if (S.t<=dt) camPos.copy(look);
-        else camPos.add(delta.subVectors(S.pos,prev)).lerp(look,1-Math.exp(-dt*(manual ? 18 : 11)));
+        else camPos.add(delta.subVectors(S.pos,prev)).lerp(look,1-Math.exp(-dt*(manual ? 14 : 11)));
         const wall=trace(S.pos,camPos,2);
         if (wall) camPos.lerpVectors(S.pos,camPos,Math.max(0,wall.t-0.01));
          } else if (directed) { const r = stage.direct(S, { E, AL, CAP, fwd, ship }); camPos.copy(r.pos); rockPush(camPos, 22); lookT.copy(r.at); cinFov = r.fov; cinFst = r.fstop; cinFocus = r.focus || 0; cinUp.copy(r.up || Y); } else {
@@ -739,12 +754,12 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         if (S.pos.y - START.y < 4 && S.speed > 8) for (let i = 0; i < 4; i++) { v3.set(-3, -2.3, (i % 2 ? 1 : -1) * 1.1).applyQuaternion(ship.quaternion).add(S.pos); rdir(v1).multiplyScalar(5); v1.y = Math.abs(v1.y) * 1.2 + 2; v1.addScaledVector(fwd, -S.speed * 0.25);
           emit(SMOKE, v3, v1.x, v1.y, v1.z, rnd(0.9, 1.8), rnd(6, 11), 0.9, 0.62, 0.58); }
       } else plumeL.intensity = 0;
-      camera.position.copy(camPos).add(v1.set(Math.sin(S.t*21),Math.sin(S.t*26),Math.cos(S.t*18)).multiplyScalar(S.shake * 0.22)); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
+      camera.position.copy(camPos).add(v1.set(Math.sin(S.t*21),Math.sin(S.t*26),Math.cos(S.t*18)).multiplyScalar(S.shake * (manual ? 0.055 : 0.22))); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
       camera.fov = cinema ? cinFov : 38 + S.boost * 10; camera.userData.lens = cinema ? { fstop: cinFst, focus: cinFocus || camera.position.distanceTo(S.pos), dofScale: 1.0 } : { fstop: 2.4, focus: camera.position.distanceTo(S.pos), dofScale: 1.0 }; camera.updateProjectionMatrix();
       for (const r of rings) if (r.m.visible) r.m.quaternion.copy(camera.quaternion);
       cam.pos.copy(camera.position); cam.quat.copy(camera.quaternion); cam.up.copy(camera.up); cam.fov = camera.fov; cam.lens = camera.userData.lens;
       dome.position.copy(camera.position); domeU.uCam.value.copy(camera.position); partU.uScale.value = H / (2 * Math.tan(camera.fov * Math.PI / 360));
-      stage.look.bloom = (manual ? 0.145 : 0.2) + S.flash * 0.06; stage.look.exposure = 1.0 + S.flash * 0.06;
+      stage.look.bloom = (manual ? 0.103 : 0.2) + S.flash * 0.06; stage.look.exposure = (manual ? 0.93 : 1.0) + S.flash * 0.06;
     },
     begin(t, info) { applyCam(); if (base && base.begin) base.begin(t, info); applyCam(); },
     update(t) { domeU.uT.value = t; if (base) base.update(t); fighter.throttle = (S.phase === 'takeoff' ? 0.35 + 0.65 * Math.min(1, (S.t0 || 0) / 4) : 0.5 + 0.5 * S.boost); fighter.gear = S.gear ?? 0; fighter.update(t); if (base) applyCam(); },

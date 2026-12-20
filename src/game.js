@@ -11,6 +11,13 @@ export async function startGame({ app, pipeline, q, gpu }) {
   let s = intro || space, S = s.state, mode = 'menu';
   const use = st => { s = st; S = st.state; st.attach(); window.game = { stage: s, state: S }; };
   use(s);
+  // Compile the actual belt, escort and carrier before input goes live.
+  loading.textContent='Lighting the ice belt…';
+  space.reset();
+  space.step(1/60,{x:0,y:0});
+  pipeline.render(space,0,{samples:1,frame:0});
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  use(s);
   const keys = new Set(), samples = +(q.get('samples') || 3), LITE = !!q.get('lite');
   ui.style.display = 'none'; ui.classList.add('game');
   ui.innerHTML = `<span id="g-score"></span><span id="g-wave"></span><span id="g-sh"><i id="g-shf"></i></span><span id="g-left"></span><a href="./" id="g-film">Menu</a>`;
@@ -18,6 +25,9 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const mk = (id, txt = '') => { const d = document.createElement('div'); d.id = id; d.textContent = txt; document.body.appendChild(d); return d; };
   const msg = mk('g-msg'), cross = mk('g-cross'), warn = mk('g-warn', 'LEAVING COMBAT ZONE'), vig = mk('g-hurt'), fade = mk('g-fade'), cap = mk('g-cap');
   const mark = Array.from({ length: 14 }, () => { const d = document.createElement('div'); d.className = 'g-mark'; document.body.appendChild(d); return d; });
+  const flagship=mk('g-flag');
+  flagship.hidden=true;
+  const cruiserPoint=space.state.pos.clone();
   let paused = false, t = 0, tIntro = 0, last = performance.now(), fps = 60, fadeIn = 0;
   const show = h => { msg.innerHTML = h; msg.style.display = h ? '' : 'none'; };
   show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
@@ -48,17 +58,17 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const button = document.createElement('button');
   button.textContent = quick ? 'Start combat' : 'Skip to combat';
   button.addEventListener('click',jump);
-  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to shoot. Green brackets mean target lock.<br>Drag to steer and fire · P for flight options<br>');
+  if (quick) show('<b>VESPER — ICE STRIKE</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to fire at green brackets. Aim directly at the cruiser to break its hull.<br>Drag to steer and fire · P for flight options<br>');
   msg.append(document.createElement('br'),adjust,document.createElement('br'),button);
   const ports=document.createElement('div');ports.className='ports';
-  ports.innerHTML='<a href="?voyage=dock&v=hel14">Land on HELIAD</a><a href="?voyage=gate&v=hel14">Fly the Gate</a>';
+  ports.innerHTML='<a href="?voyage=dock&v=ice15">Land on HELIAD</a><a href="?voyage=gate&v=ice15">Fly the Gate</a>';
   ports.addEventListener('click',e=>e.stopPropagation());
   msg.append(ports);
   msg.addEventListener('click',e=>{ if(mode==='menu' && e.target!==button) quick ? jump() : begin(); });
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
     if(e.target.tagName==='A') return;
     if(e.target===slider && k.startsWith('arrow')) { slider.value=Number(slider.value)+(['arrowup','arrowright'].includes(k)?1:-1); slider.oninput(); return; }
-    if ((mode==='menu'||paused) && (k==='g'||k==='h')) {location.href='?v=hel14&voyage='+(k==='g'?'gate':'dock');return;}
+    if ((mode==='menu'||paused) && (k==='g'||k==='h')) {location.href='?v=ice15&voyage='+(k==='g'?'gate':'dock');return;}
     if (mode === 'menu') { if(e.target===button && (k==='enter'||k===' ')) return; quick ? jump() : begin(); return; }
     if (k === 'escape' && mode === 'intro') { toSpace(); return; }
     if (mode !== 'space') return;
@@ -106,7 +116,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
         boost: keys.has('shift'), fire: keys.has(' ') || keys.has('mouse')
       };
       // Keep turns and collision sweeps consistent during slower frames.
-      const slices=Math.max(1,Math.ceil(dt*45));
+      const slices=Math.max(1,Math.ceil(dt*60));
       for(let i=0;i<slices;i++) s.step(dt/slices,controls);
       if (ac) { for (const [k, v] of S.events) if (sfx[k]) sfx[k](v); audio.hf.frequency.value = 130 + 260 * S.boost; audio.hg.gain.value = 0.12 + 0.2 * S.boost; } S.events.length = 0;
       if (S.over && !S.shown) { S.shown = true; show(`<b>SHOT DOWN</b><br>Score ${S.score}<br>Wave ${S.wave} &nbsp; Kills ${S.kills}<br><br><i>R to fly again</i>`); } if (!S.over) S.shown = false;
@@ -119,6 +129,17 @@ export async function startGame({ app, pipeline, q, gpu }) {
       cross.style.left=(r.left+r.width*(0.5+(aim?.x || 0)*0.5))+'px';
       cross.style.top=(r.top+r.height*(0.5-(aim?.y || 0)*0.5))+'px';
       cross.classList.toggle('locked',!!S.lock?.alive);
+      const capital=s.api?.CAP;
+      flagship.hidden=true;
+      if(capital?.alive && !S.over){
+        const p=cruiserPoint.copy(capital.pos).project(s.camera);
+        if(p.z<1 && p.z>0 && Math.abs(p.x)<.86 && Math.abs(p.y)<.8){
+          flagship.hidden=false;
+          flagship.style.transform='translate(-50%,0) translate('+Math.round(r.left+r.width*(.5+p.x*.5))+'px,'+Math.max(14,Math.round(r.top+r.height*(.5-p.y*.5))-66)+'px)';
+          flagship.style.setProperty('--armor',Math.max(0,100*capital.hp/capital.max)+'%');
+          if(flagship.textContent!=='CRUISER')flagship.textContent='CRUISER';
+        }
+      }
       let n = 0; for (const e of s.enemies) { if (!e.alive || n >= mark.length) continue; const p = e.pos.clone().project(s.camera), m = mark[n++];
         if (p.z > 1) { m.style.display = 'none'; continue; } const off = Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95, x = Math.max(-0.92, Math.min(0.92, p.x)), y = Math.max(-0.92, Math.min(0.92, p.y));
         m.style.display = ''; m.className = 'g-mark' + (off ? ' off' : e===S.lock ? ' locked' : ''); m.style.left = (r.left + (x * 0.5 + 0.5) * r.width) + 'px'; m.style.top = (r.top + (-y * 0.5 + 0.5) * r.height) + 'px'; m.textContent = off ? '' : Math.round(e.pos.distanceTo(S.pos)); }
