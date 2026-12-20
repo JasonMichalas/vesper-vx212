@@ -9,6 +9,7 @@ if (!['fly', 'stage', 'capture'].some(key => q.has(key))) {
     if (!q.has(key)) q.set(key, value);
   }
 }
+if(q.has('voyage')){q.set('w','1280');q.set('h','720');q.set('tex','1024');}
 const W = +(q.get('w') || 1080), H = +(q.get('h') || 1350);
 const canvas = document.getElementById('c');
 canvas.width = W; canvas.height = H;
@@ -56,7 +57,7 @@ window.app = app;
 
 // Interactive mode: the viewer (film with sound, or one stage's views).
 if (!q.has('capture')) {
-  const { startViewer } = q.has('fly') ? { startViewer: (await import('./game.js')).startGame } : await import('./viewer.js');
+  const { startViewer } = q.has('voyage') ? {startViewer:(await import('./voyage.js')).startVoyage} : q.has('fly') ? { startViewer: (await import('./game.js')).startGame } : await import('./viewer.js');
   startViewer({ app, pipeline, q, gpu }).catch(e => { document.getElementById('loading').textContent = 'Could not start: ' + e.message; console.error(e); });
 }
 window.appReady = true;

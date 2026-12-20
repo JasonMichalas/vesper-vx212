@@ -48,16 +48,22 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const button = document.createElement('button');
   button.textContent = quick ? 'Start combat' : 'Skip to combat';
   button.addEventListener('click',jump);
-  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to shoot. Green brackets mean target lock.<br>On touchscreens, drag to steer and fire.<br>');
+  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to shoot. Green brackets mean target lock.<br>Drag to steer and fire · P for flight options<br>');
   msg.append(document.createElement('br'),adjust,document.createElement('br'),button);
+  const ports=document.createElement('div');ports.className='ports';
+  ports.innerHTML='<a href="?voyage=dock&v=hel14">Land on HELIAD</a><a href="?voyage=gate&v=hel14">Fly the Gate</a>';
+  ports.addEventListener('click',e=>e.stopPropagation());
+  msg.append(ports);
   msg.addEventListener('click',e=>{ if(mode==='menu' && e.target!==button) quick ? jump() : begin(); });
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if(e.target.tagName==='A') return;
     if(e.target===slider && k.startsWith('arrow')) { slider.value=Number(slider.value)+(['arrowup','arrowright'].includes(k)?1:-1); slider.oninput(); return; }
+    if ((mode==='menu'||paused) && (k==='g'||k==='h')) {location.href='?v=hel14&voyage='+(k==='g'?'gate':'dock');return;}
     if (mode === 'menu') { if(e.target===button && (k==='enter'||k===' ')) return; quick ? jump() : begin(); return; }
     if (k === 'escape' && mode === 'intro') { toSpace(); return; }
     if (mode !== 'space') return;
     if (e.repeat && ['p','r','f'].includes(k)) return;
-    if (k === 'p') { paused = !paused; show(paused ? '<b>Paused</b><br>P to resume<br>' : ''); if(paused) msg.append(adjust); } else if (k === 'r') { s.reset(); S.started = true; paused = false; show(''); }
+    if (k === 'p') { paused = !paused; show(paused ? '<b>Paused</b><br>P to resume · New routes restart the run<br>' : ''); if(paused) msg.append(adjust,ports); } else if (k === 'r') { s.reset(); S.started = true; paused = false; show(''); }
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); keys.add(k); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
   let drag = null;

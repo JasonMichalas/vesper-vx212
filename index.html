@@ -47,23 +47,33 @@
   #g-msg button {cursor:pointer;background:#a6f1ff;color:#091929;padding:10px 24px;border:0;border-radius:20px;font:bold 14px system-ui;margin-top:12px}
   #fast {position:fixed;left:50%;top:58%;transform:translateX(-50%);color:#abedff}
   body.capture #fast, #loading[style*="none"] + #fast {display:none}
+  .ports {display:flex;justify-content:center;gap:14px;margin-top:14px;flex-wrap:wrap}
+  .ports a,#bridge a{color:#a6f1ff;text-decoration:none;font-size:13px;border-bottom:1px solid #769fa9}
+  .voyage canvas {aspect-ratio:16/9;width:min(100vw,177.7778vh);height:auto;touch-action:none}
+  .voyage #hud,.voyage #ui {display:none}
+  #bridge {position:fixed;bottom:3.5vh;left:50%;transform:translateX(-50%);width:min(90vw,640px);box-sizing:border-box;display:flex;align-items:center;gap:18px;padding:14px 18px;border:1px solid #b5dfff44;background:#061221dd;color:#eef8ff;border-radius:12px}
+  #bridge div {flex:1}
+  #bridge strong {font-size:13px;letter-spacing:2px}
+  #bridge small {display:block;color:#a6bed1;margin-top:4px;font-size:13px}
+  #bridge button {background:#bcf4ff;color:#0b1c2b;border:0;border-radius:24px;padding:10px 19px;font-weight:700;cursor:pointer}
+  @media(max-width:540px){#bridge{padding:10px;gap:8px;flex-wrap:wrap}#bridge small{font-size:11px}#bridge strong{font-size:11px}#bridge button{padding:8px 12px}}
 </style>
 <script type="importmap">
 { "imports": {
-  "./src/stages/spaceport.js": "./src/stages/spaceport.js?v=cinema13",
-  "./src/env/asteroids/rocks.js": "./src/env/asteroids/rocks.js?v=cinema13",
-  "./src/game.js": "./src/game.js?v=cinema13",
-  "./src/stages/iceduel.js": "./src/stages/iceduel.js?v=cinema13",
-  "./src/stages/asteroids.js": "./src/stages/asteroids.js?v=cinema13",
-  "./src/stages/combat.js": "./src/stages/combat.js?v=cinema13",
+  "./src/stages/spaceport.js": "./src/stages/spaceport.js?v=hel14",
+  "./src/env/asteroids/rocks.js": "./src/env/asteroids/rocks.js?v=hel14",
+  "./src/game.js": "./src/game.js?v=hel14",
+  "./src/stages/iceduel.js": "./src/stages/iceduel.js?v=hel14",
+  "./src/stages/asteroids.js": "./src/stages/asteroids.js?v=hel14",
+  "./src/stages/combat.js": "./src/stages/combat.js?v=hel14",
   "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="1080" height="1350"></canvas></div>
 <div id="hud"></div>
-<div id="loading">Loading…</div><a id="fast" href="?quick=1&amp;v=cinema13">Quick play · skip takeoff</a>
+<div id="loading">Loading…</div><a id="fast" href="?quick=1&amp;v=hel14">Quick play · skip takeoff</a>
 <div id="ui" style="display:none"></div>
-<script type="module" src="./src/main.js?v=cinema13"></script>
+<script type="module" src="./src/main.js?v=hel14"></script>
 </body>
 </html>
