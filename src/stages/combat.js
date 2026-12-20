@@ -373,11 +373,22 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
 
   const cam = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0), fov: 38, lens: null };
   const applyCam = () => { camera.position.copy(cam.pos); camera.quaternion.copy(cam.quat); camera.up.copy(cam.up); camera.fov = cam.fov; camera.userData.lens = cam.lens; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); };
+  // Ship-local frame: X is the nose, Y is the canopy, Z is starboard.
+  // Keep the decorative bank separate so a held turn stays in one plane.
+  const attitude = new THREE.Quaternion().setFromAxisAngle(Y, S.yaw);
+  const localRate = new THREE.Vector3(), correction = new THREE.Quaternion();
+  const pointToward = (direction, maxAngle) => {
+    correction.setFromUnitVectors(fwd, direction);
+    const angle = 2*Math.acos(clamp(correction.w,-1,1));
+    if (angle>maxAngle) correction.slerp(q1.identity(),1-maxAngle/angle);
+    attitude.premultiply(correction).normalize();
+    fwd.copy(X).applyQuaternion(attitude);
+  };
   const stage = {
     scene, camera, views: { chase: {} }, state: S, fighter, enemies: E,
     look: { exposure: 1.05, bloom: 0.2, grain: 0.02, ca: 0.016, vignette: 0.55, contrast: 1.14, sat: 1.28, lift: [0, 0.012, 0.03], gain: [1.04, 1.0, 0.95] },
     setView() {}, setParams() {},
-    reset() { S.t = 0; S.turn=0; S.lift=0; S.bump=-1; S.lock=null; S.cool=0; S.events.length=0; S.shown=false; S.sight=sight; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / 5); } },
+    reset() { S.t = 0; S.turn=0; S.lift=0; S.bump=-1; S.lock=null; S.cool=0; S.events.length=0; S.shown=false; S.sight=sight; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); attitude.setFromAxisAngle(Y,S.yaw); S.spin=0; S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / 5); } },
     step(dt, inp) { S.grace = Math.max(0, (S.grace || 0) - dt);
       S.t = (S.t || 0) + dt;
       if (S.over) inp = { x: 0, y: 0, boost: false, fire: false };
@@ -412,17 +423,41 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       const k = 1 - Math.exp(-dt * 4.5);
       const manual = !!cfg.belt && !stage.auto;
       const steer = clamp(inp.x,-1,1);
-      S.turn = manual ? lerp(S.turn || 0,steer,1-Math.exp(-dt*(steer ? 10 : 16))) : steer;
-      S.roll = lerp(S.roll,-S.turn*(manual ? 0.79 : 1.15),k);
-      S.yaw -= S.turn*dt*(manual ? 1.42 : 1.15);
+      S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0)>ARENA_R || S.pos.y<FLOOR+40);
       if (manual) {
-        S.lift = lerp(S.lift || 0,clamp(inp.y,-1,1),1-Math.exp(-dt*(inp.y ? 10 : 17)));
-        S.pitch = clamp(S.pitch + S.lift*dt*1.22,-1.23,1.23);
-      } else if (S.phase !== 'takeoff') S.pitch = clamp(lerp(S.pitch,inp.y,1-Math.exp(-dt*3)),-1.2,1.2);
-      // keep the fight near the moon: beyond the arena the nose is eased back toward it
-      S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0) > ARENA_R || S.pos.y < FLOOR + 40); if (S.warn) { const want = Math.atan2(S.pos.z - C0.z, C0.x - S.pos.x); let dy = want - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); S.yaw += clamp(dy, -1, 1) * dt * 1.6; S.pitch = lerp(S.pitch, clamp((C0.y - S.pos.y) / 500, -0.5, 0.5), dt * 2); }
-      if (S.phase !== 'takeoff') S.speed = lerp(S.speed, S.over ? 0 : inp.boost ? 230 : manual ? (inp.fire ? 82 : 106) : 125, 1 - Math.exp(-dt * 1.8)); S.boost = lerp(S.boost, inp.boost ? 1 : 0, k);
-      q1.setFromAxisAngle(Y, S.yaw); ship.quaternion.copy(q1); ship.quaternion.multiply(q1.setFromAxisAngle(Z, S.pitch)); fwd.set(1, 0, 0).applyQuaternion(ship.quaternion); ship.quaternion.multiply(q1.setFromAxisAngle(X, S.roll));
+        const rise = clamp(inp.y,-1,1), spin = clamp(inp.roll || 0,-1,1);
+        const smooth = (old,goal) => lerp(old||0,goal,1-Math.exp(-dt*(!goal ? 24 : old*goal<0 ? 20 : 13)));
+        S.turn=smooth(S.turn,steer);
+        S.lift=smooth(S.lift,rise);
+        S.spin=smooth(S.spin,spin);
+        const rate=(inp.brake ? 2.45 : 2.05)/Math.max(1,Math.hypot(S.turn,S.lift));
+        localRate.set(3.35*S.spin,-rate*S.turn,rate*S.lift);
+        const omega=localRate.length();
+        if (omega>1e-7) attitude.multiply(q1.setFromAxisAngle(localRate.divideScalar(omega),omega*dt)).normalize();
+        fwd.copy(X).applyQuaternion(attitude);
+        if (S.warn && !steer && !rise && !spin && omega<0.05) {
+          pointToward(v1.subVectors(C0,S.pos).normalize(),dt*1.35);
+        }
+        S.roll=lerp(S.roll,-0.55*S.turn,1-Math.exp(-dt*7));
+        ship.quaternion.copy(attitude).multiply(q1.setFromAxisAngle(X,S.roll));
+        S.yaw=Math.atan2(-fwd.z,fwd.x);
+        S.pitch=Math.asin(clamp(fwd.y,-1,1));
+      } else {
+        S.roll=lerp(S.roll,-steer*1.15,k); S.yaw-=steer*dt*1.15;
+        if (S.phase!=='takeoff') S.pitch=clamp(lerp(S.pitch,inp.y,1-Math.exp(-dt*3)),-1.2,1.2);
+        if (S.warn) {
+          const dy=Math.atan2(S.pos.z-C0.z,C0.x-S.pos.x)-S.yaw;
+          S.yaw+=clamp(Math.atan2(Math.sin(dy),Math.cos(dy)),-1,1)*dt*1.6;
+          S.pitch=lerp(S.pitch,clamp((C0.y-S.pos.y)/500,-0.5,0.5),dt*2);
+        }
+        attitude.setFromAxisAngle(Y,S.yaw).multiply(q1.setFromAxisAngle(Z,S.pitch));
+        fwd.copy(X).applyQuaternion(attitude);
+        ship.quaternion.copy(attitude).multiply(q1.setFromAxisAngle(X,S.roll));
+      }
+      const braking=manual && inp.brake;
+      const cruise=manual ? (inp.fire ? 82 : 106) : 125;
+      if(S.phase!=='takeoff') S.speed=lerp(S.speed,S.over ? 0 : braking ? 32 : inp.boost ? 230 : cruise,1-Math.exp(-dt*(braking ? 5 : 1.8)));
+      S.boost=lerp(S.boost,inp.boost && !braking ? 1 : 0,k);
       prev.copy(S.pos); S.pos.addScaledVector(fwd, S.speed * dt);
       if (S.phase !== 'takeoff' && !S.over) {
         const hit = trace(prev,S.pos,10,true);
@@ -439,9 +474,14 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
           normal.copy(fwd).addScaledVector(vn,Math.max(0,-fwd.dot(vn)));
           if (normal.lengthSq()<0.025) normal.copy(Y).addScaledVector(vn,-vn.y);
           normal.normalize().addScaledVector(vn,0.35).normalize();
-          const dy=Math.atan2(-normal.z,normal.x)-S.yaw;
-          S.yaw+=clamp(Math.atan2(Math.sin(dy),Math.cos(dy)),-1,1)*dt*3.4;
-          S.pitch=lerp(S.pitch,Math.asin(clamp(normal.y,-0.95,0.95)),1-Math.exp(-dt*4));
+          if (manual) {
+            pointToward(normal,dt*2.9);
+            ship.quaternion.copy(attitude).multiply(q1.setFromAxisAngle(X,S.roll));
+          } else {
+            const dy=Math.atan2(-normal.z,normal.x)-S.yaw;
+            S.yaw+=clamp(Math.atan2(Math.sin(dy),Math.cos(dy)),-1,1)*dt*3.4;
+            S.pitch=lerp(S.pitch,Math.asin(clamp(normal.y,-0.95,0.95)),1-Math.exp(-dt*4));
+          }
           S.speed=Math.max(36,S.speed*Math.exp(-dt*6));
           if (S.t-S.bump>1) { S.bump=S.t; hurt(6); sparks(S.pos,16,9,6,3,70); S.events.push(['bump',1]); }
         }
@@ -558,11 +598,12 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       for (const r of rings) { if (!r.m.visible) continue; r.life -= dt; const kk = 1 - r.life / r.max; if (r.life <= 0) { r.m.visible = false; continue; } r.m.scale.setScalar(r.size * (0.08 + Math.pow(kk, 0.55))); r.m.material.color.copy(r.c).multiplyScalar((1 - kk) * (1 - kk)); }
       flashL.intensity *= Math.exp(-dt * 9); S.shake *= Math.exp(-dt * 3.5); S.flash *= Math.exp(-dt * 5); S.hurt *= Math.exp(-dt * 3);
       // ---- chase camera
-      upv.set(0, 1, 0).applyQuaternion(ship.quaternion).lerp(Y, 0.55).normalize();
+      if (manual) upv.copy(Y).applyAxisAngle(X,S.roll*0.25).applyQuaternion(attitude);
+      else upv.copy(Y).applyQuaternion(ship.quaternion).lerp(Y,0.55).normalize();
       look.copy(S.pos).addScaledVector(fwd, -(30 + S.boost * 8)).addScaledVector(upv, 4.6);
       const directed = !!stage.direct; const cinema = directed || (S.phase === 'takeoff' && cfg.takeoff);   // opening shot: trackside, then a swinging chase
       if (!cinema) { if (S.t<=dt) camPos.copy(look);
-        else camPos.add(delta.subVectors(S.pos,prev)).lerp(look,1-Math.exp(-dt*11));
+        else camPos.add(delta.subVectors(S.pos,prev)).lerp(look,1-Math.exp(-dt*(manual ? 18 : 11)));
         const wall=trace(S.pos,camPos,2);
         if (wall) camPos.lerpVectors(S.pos,camPos,Math.max(0,wall.t-0.01));
          } else if (directed) { const r = stage.direct(S, { E, AL, CAP, fwd, ship }); camPos.copy(r.pos); rockPush(camPos, 22); lookT.copy(r.at); cinFov = r.fov; cinFst = r.fstop; cinFocus = r.focus || 0; cinUp.copy(r.up || Y); } else {

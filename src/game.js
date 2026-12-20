@@ -20,7 +20,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const mark = Array.from({ length: 14 }, () => { const d = document.createElement('div'); d.className = 'g-mark'; document.body.appendChild(d); return d; });
   let paused = false, t = 0, tIntro = 0, last = performance.now(), fps = 60, fadeIn = 0;
   const show = h => { msg.innerHTML = h; msg.style.display = h ? '' : 'none'; };
-  show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: pitch &nbsp; A / D: turn &nbsp; Shift: boost<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
+  show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
 
   // ---- sound: everything synthesised live
   let ac = null, mix = null, noise = null;
@@ -40,7 +40,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const button = document.createElement('button');
   button.textContent = quick ? 'Start combat' : 'Skip to combat';
   button.addEventListener('click',jump);
-  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to pitch · A / D to steer<br>Hold Space to shoot. Green brackets mean target lock.<br>On touchscreens, drag to steer and fire.<br>');
+  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to shoot. Green brackets mean target lock.<br>On touchscreens, drag to steer and fire.<br>');
   msg.append(document.createElement('br'),button);
   msg.addEventListener('click',e=>{ if(mode==='menu' && e.target!==button) quick ? jump() : begin(); });
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
@@ -52,13 +52,22 @@ export async function startGame({ app, pipeline, q, gpu }) {
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); keys.add(k); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
   let drag = null;
-  cv.addEventListener('pointerdown', e => { if (mode === 'menu') { quick ? jump() : begin(); return; } drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 }; keys.add('mouse'); });
-  addEventListener('pointermove', e => { if (drag) { drag.dx = Math.max(-1, Math.min(1, (e.clientX - drag.x) / 140)); drag.dy = Math.max(-1, Math.min(1, (e.clientY - drag.y) / 140)); } });
-  addEventListener('pointerup', () => { drag = null; keys.delete('mouse'); });
-  cv.style.touchAction='none';
+  cv.addEventListener('pointerdown', e => { if (mode === 'menu') { quick ? jump() : begin(); return; } if (drag || paused) return;
+    cv.setPointerCapture(e.pointerId);
+    drag={ id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,range:Math.min(110,cv.clientWidth*0.22) };
+    keys.add('mouse'); });
+  addEventListener('pointermove', e => {
+    if (!drag || drag.id!==e.pointerId) return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y,r=Math.hypot(dx,dy);
+    const gain=Math.min(1,Math.max(0,(r-4)/(drag.range-4)))**1.25;
+    drag.dx=gain*dx/(r||1); drag.dy=gain*dy/(r||1);
+  });
+  const endDrag=e=>{ if (drag?.id===e.pointerId) { drag=null; keys.delete('mouse'); } };
+  cv.addEventListener('lostpointercapture',endDrag);
+  addEventListener('pointerup',endDrag);
   const release = () => { drag=null; keys.clear(); };
   addEventListener('blur',release);
-  addEventListener('pointercancel',release);
+  addEventListener('pointercancel',endDrag);
   const axis = (a, b) => (a.some(k => keys.has(k)) ? 1 : 0) - (b.some(k => keys.has(k)) ? 1 : 0);
 
   loading.style.display = 'none';
@@ -67,7 +76,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
     if (paused || (mode==='menu' && lastMode===mode)) { last=now; requestAnimationFrame(loop); return; }
     lastMode=mode;
     const elapsed = Math.max(0, (now-last)/1000); last=now;
-    const dt = Math.min(mode === 'intro' ? 0.1 : 0.05, elapsed); fpsTime+=elapsed; frames++;
+    const dt = Math.min(0.1, elapsed); fpsTime+=elapsed; frames++;
     if(fpsTime>=0.6){ fps=frames/fpsTime; fpsTime=0; frames=0; }
     const inSpace = mode === 'space';
     if (mode === 'intro' && !window.__freeze) { t += dt; tIntro += dt; const steps=Math.max(1,Math.ceil(dt*60));
@@ -75,7 +84,15 @@ export async function startGame({ app, pipeline, q, gpu }) {
       if (ac) { audio.hf.frequency.value = 120 + 700 * Math.min(1, tIntro / 8); audio.hg.gain.value = 0.1 + 0.3 * Math.min(1, tIntro / 8); }
       const f = Math.max(0, Math.min(1, (S.pos.y - 380) / 260)); fade.style.opacity = f; fade.style.background = 'radial-gradient(ellipse at center, #ffe9d2, #f3b39a 70%, #c98aa6)'; if (f >= 1) { toSpace(); requestAnimationFrame(loop); return; } }
     else if (inSpace && !paused) { t += dt;
-      s.step(dt, { x: axis(['d', 'arrowright'], ['a', 'arrowleft']) + (drag ? drag.dx : 0), y: axis(['w', 'arrowup'], ['s', 'arrowdown']) - (drag ? drag.dy : 0), boost: keys.has('shift'), fire: keys.has(' ') || keys.has('mouse') });
+      const controls = {
+        x: axis(['d','arrowright'],['a','arrowleft']) + (drag?.dx || 0),
+        y: axis(['w','arrowup'],['s','arrowdown']) - (drag?.dy || 0),
+        roll: axis(['q'],['e']), brake: keys.has('c'),
+        boost: keys.has('shift'), fire: keys.has(' ') || keys.has('mouse')
+      };
+      // Keep turns and collision sweeps consistent during slower frames.
+      const slices=Math.max(1,Math.ceil(dt*45));
+      for(let i=0;i<slices;i++) s.step(dt/slices,controls);
       if (ac) { for (const [k, v] of S.events) if (sfx[k]) sfx[k](v); audio.hf.frequency.value = 130 + 260 * S.boost; audio.hg.gain.value = 0.12 + 0.2 * S.boost; } S.events.length = 0;
       if (S.over && !S.shown) { S.shown = true; show(`<b>SHOT DOWN</b><br>Score ${S.score}<br>Wave ${S.wave} &nbsp; Kills ${S.kills}<br><br><i>R to fly again</i>`); } if (!S.over) S.shown = false;
       if (fadeIn > 0) { fadeIn = Math.max(0, fadeIn - dt / 1.6); fade.style.opacity = fadeIn; } }
