@@ -190,19 +190,20 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
   for (let i = 0; i < ND; i++) chunks.setColorAt(i, col.setRGB(0.3, 0.26, 0.24));
   const NR = 8, rings = Array.from({ length: NR }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 72), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return { m, life: 0, max: 1, size: 1, c: new THREE.Color() }; }); let ri = 0;
 
-  const S = { pos: START.clone(), yaw: -0.2, pitch: 0, roll: 0, speed: 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, started: false, boost: 0, shake: 0, flash: 0, heat: 0, cool: 0, gun: 1, left: 0, events: [], waveT: 2.5, warn: false, hurt: 0, dead: false };
+  const S = { pos: START.clone(), yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, started: false, boost: 0, shake: 0, flash: 0, heat: 0, cool: 0, gun: 1, left: 0, events: [], waveT: 2.5, warn: false, hurt: 0, dead: false };
   let cinFov = 34, cinFst = 2.8, cinFocus = 0; const cinUp = new THREE.Vector3(0, 1, 0); const plumeL = new THREE.PointLight(0xff8a40, 0, 160, 1.7); scene.add(plumeL);
   const lookT = new THREE.Vector3(), fwd = new THREE.Vector3(1, 0, 0), upv = new THREE.Vector3(), camPos = S.pos.clone().add(new THREE.Vector3(-40, 9, 0)), look = new THREE.Vector3(), prev = new THREE.Vector3();
   const fighter = await buildFighter(renderer, { texRes: +(q.get('tex') || 4096) });
   const ship = new THREE.Group(); scene.add(ship);
 
   // ---- raiders and wingmen use the real VX-212 airframe (shared geometry and textures); raiders in a dark livery
-  raiders.visible = raidCores.visible = allyMesh.visible = allyCores.visible = false;
+  const instancedFleet = q.has('fly') && !!q.get('lite');
+  raiders.visible = raidCores.visible = allyMesh.visible = allyCores.visible = instancedFleet && !cfg.takeoff;
   const makeCraft = (dark) => { const g = fighter.group.clone(true); g.visible = false;
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; if (dark) { const tint = m => { const c = m.clone(); if (c.color && c.color.setRGB) c.color.setRGB(0.2, 0.2, 0.25); if (c.emissive && c.emissive.setRGB) c.emissive.setRGB(0.05, 0.0, 0.01); return c; }; o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material); } } });
     scene.add(g); return g; };
   const g0 = fighter.gear, t0 = fighter.throttle; fighter.gear = 0; fighter.throttle = 0.85; fighter.update(0);
-  const raidObj = Array.from({ length: NE }, () => makeCraft(true)), allyObj = Array.from({ length: NAL }, () => makeCraft(false));
+  const raidObj = instancedFleet ? [] : Array.from({ length: NE }, () => makeCraft(true)), allyObj = instancedFleet ? [] : Array.from({ length: NAL }, () => makeCraft(false));
   fighter.gear = g0; fighter.throttle = t0; fighter.update(0);
   const placeCraft = (obj, p, dir, bank, sc) => { obj.visible = true; obj.position.copy(p); q1.setFromUnitVectors(X, dir); q1.multiply(new THREE.Quaternion().setFromAxisAngle(X, bank)); obj.quaternion.copy(q1); obj.scale.setScalar(sc); };
 
@@ -417,7 +418,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       if (manual) {
         S.lift = lerp(S.lift || 0,clamp(inp.y,-1,1),1-Math.exp(-dt*(inp.y ? 10 : 17)));
         S.pitch = clamp(S.pitch + S.lift*dt*1.22,-1.23,1.23);
-      } else S.pitch = clamp(lerp(S.pitch,inp.y,1-Math.exp(-dt*3)),-1.2,1.2);
+      } else if (S.phase !== 'takeoff') S.pitch = clamp(lerp(S.pitch,inp.y,1-Math.exp(-dt*3)),-1.2,1.2);
       // keep the fight near the moon: beyond the arena the nose is eased back toward it
       S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0) > ARENA_R || S.pos.y < FLOOR + 40); if (S.warn) { const want = Math.atan2(S.pos.z - C0.z, C0.x - S.pos.x); let dy = want - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); S.yaw += clamp(dy, -1, 1) * dt * 1.6; S.pitch = lerp(S.pitch, clamp((C0.y - S.pos.y) / 500, -0.5, 0.5), dt * 2); }
       if (S.phase !== 'takeoff') S.speed = lerp(S.speed, S.over ? 0 : inp.boost ? 230 : manual ? (inp.fire ? 82 : 106) : 125, 1 - Math.exp(-dt * 1.8)); S.boost = lerp(S.boost, inp.boost ? 1 : 0, k);
@@ -522,8 +523,8 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
           if (CAP.dying <= 0) { capMesh.visible = false; boom(CAP.pos, 9, true); for (let k = 0; k < 4; k++) boom(v1.copy(CAP.pos).add(v2.set(rnd(-160, 160), rnd(-40, 40), rnd(-60, 60)).applyQuaternion(CAP.quat)), 4.5, RAND() < 0.5); }
         } }
 
-      for (let i = 0; i < NE; i++) { const e = E[i], o = raidObj[i]; if (e.alive && e.kind) placeCraft(o, e.pos, e.dir, Math.sin(S.t * 1.7 + i * 2) * 0.6, 1.0); else o.visible = false; }
-      for (let i = 0; i < NAL; i++) { const a = AL[i], o = allyObj[i]; if (a.alive) placeCraft(o, a.pos, a.dir, Math.sin(S.t * 1.3 + i) * 0.5, 1.0); else o.visible = false; }
+      for (let i = 0; i < raidObj.length; i++) { const e = E[i], o = raidObj[i]; if (e.alive && e.kind) placeCraft(o, e.pos, e.dir, Math.sin(S.t * 1.7 + i * 2) * 0.6, 1.0); else o.visible = false; }
+      for (let i = 0; i < allyObj.length; i++) { const a = AL[i], o = allyObj[i]; if (a.alive) placeCraft(o, a.pos, a.dir, Math.sin(S.t * 1.3 + i) * 0.5, 1.0); else o.visible = false; }
       // ---- bolts
       for (let i = 0; i < NB; i++) { const b = B[i]; if (b.life <= 0) { m4.compose(zero, q1.identity(), zero); bolts.setMatrixAt(i, m4); continue; }
         b.life -= dt; v3.copy(b.pos); b.pos.addScaledVector(b.vel, dt); let gone = (HAS_PLANET && b.pos.distanceTo(PCEN) < MOON_R) || b.pos.y < FLOOR;
@@ -565,15 +566,20 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         const wall=trace(S.pos,camPos,2);
         if (wall) camPos.lerpVectors(S.pos,camPos,Math.max(0,wall.t-0.01));
          } else if (directed) { const r = stage.direct(S, { E, AL, CAP, fwd, ship }); camPos.copy(r.pos); rockPush(camPos, 22); lookT.copy(r.at); cinFov = r.fov; cinFst = r.fstop; cinFocus = r.focus || 0; cinUp.copy(r.up || Y); } else {
-        // cut sequence: low trackside pass -> ahead on the runway, ship rotates over the lens -> close on the burners -> widening climb
-        cinUp.copy(Y); cinFocus = 0; const k = S.t0 || 0, id = k < 4.2 ? 0 : k < 6.6 ? 1 : k < 9.6 ? 2 : 3;
-        if (id !== S.shotId) { S.shotId = id; S.ref = S.pos.clone(); camPos.copy(S.pos).addScaledVector(fwd, -20); }
-        const ez = x => x * x * (3 - 2 * x);
-        if (id === 0) { const u = clamp(k / 4.2); camPos.set(lerp(33, 26, u), lerp(-2.0, -1.7, u), lerp(12.5, 9.5, u)); lookT.copy(S.pos).addScaledVector(fwd, 3).addScaledVector(Y, 0.3); cinFov = lerp(30, 21, ez(u)); cinFst = 2.0; }
-        else if (id === 1) { const u = clamp((k - 4.2) / 2.4); camPos.set(S.ref.x + 205, 1.5, 9); lookT.copy(S.pos); cinFov = lerp(20, 44, ez(u)); cinFst = 2.4; }
-        else if (id === 2) { v2.copy(fwd).multiplyScalar(-13).add(S.pos); v2.y += 1.5; v2.z += 4.4; camPos.lerp(v2, 1 - Math.exp(-dt * 10)); lookT.copy(S.pos).addScaledVector(fwd, -3); cinFov = 38; cinFst = 2.0; }
-        else { const u = k - 9.6; v2.copy(fwd).multiplyScalar(-(20 + u * 4)).add(S.pos); v2.y += 5 + u * 1.6; v2.z += 11; camPos.lerp(v2, 1 - Math.exp(-dt * 2.2)); lookT.copy(S.pos).addScaledVector(fwd, 8); cinFov = 36; cinFst = 2.8; }
-        camPos.y = Math.max(camPos.y, id < 2 ? -2.0 : 1.4);
+        // Follow in runway coordinates so speed changes never pull the camera
+        // through the fighter. Ease from a low front quarter to the engines.
+        const k = S.t0 || 0;
+        const ease = (a,b) => { const u=clamp((k-a)/(b-a)); return u*u*(3-2*u); };
+        const sweep = ease(0,6.8), climb = ease(4.1,10.5), wide = ease(8,14);
+        const angle = 0.53 + 2.31*sweep + 0.24*wide;
+        const radius = 36 - 3*Math.sin(Math.PI*sweep) - 6*climb + 13*wide;
+        const trail = Math.sin(S.pitch)*radius*0.78;
+        camPos.set(S.pos.x+Math.cos(angle)*radius,
+          Math.max(-1.6,S.pos.y-1.25+4.8*sweep+4*climb-trail),
+          S.pos.z+Math.sin(angle)*radius);
+        lookT.copy(S.pos).addScaledVector(fwd,0.6+3*wide);
+        cinUp.copy(Y); cinFocus=camPos.distanceTo(S.pos);
+        cinFov=36+11*Math.sin(Math.PI*sweep)+4*climb; cinFst=3.2;
       }
       // takeoff effects: engine glow on the wet apron, burner sparks, wheel spray
       if (cinema && !directed && S.speed > 1 && !S.over) {

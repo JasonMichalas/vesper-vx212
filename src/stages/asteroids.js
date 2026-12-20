@@ -32,8 +32,8 @@ export async function create({ renderer, W, H, q }) {
   const radiance = (d, o) => { sky.ambient(d, o); boxRadiance(sunBox, d, o); };
   scene.environment = bakeEnv(renderer, radiance).env;
 
-  const sun = shadowLight(420, 4096, 1500); sun.color.setRGB(...SUN); scene.add(sun, sun.target);
-  const skyL = shadowLight(420, 2048, 1500); scene.add(skyL, skyL.target);
+  const sun = shadowLight(420, q.get('lite') ? 2048 : 4096, 1500); sun.color.setRGB(...SUN); scene.add(sun, sun.target);
+  const skyL = shadowLight(420, q.get('lite') ? 1024 : 2048, 1500); scene.add(skyL, skyL.target);
 
   // ---- fighter ----
   const fighter = await buildFighter(renderer, { texRes: +(q.get('tex') || 4096) });
@@ -106,10 +106,14 @@ export async function create({ renderer, W, H, q }) {
   };
 
   // ---- hero bergs ----
+  // Each icosphere subdivision quadruples triangle count, repeated across
+  // thousands of instances. Keep the hero silhouettes at higher detail.
+  if (q.has("fly") && q.get("lite")) skyL.castShadow=false;
+  const budget = q.has('fly') && q.get('lite') ? 1 : 0;
   const heroes = [];
   const mkIce = (seed) => iceMaterial(renderer, { inst: [seed * 37.1 % 300, seed * 11.3 % 300, seed * 5.7 % 300, 1], sunDir, sunCol: SUN });
   const addHero = (o) => {
-    const rock = buildRock({ craters: 3, planes: 12, cleaves: 7, strata: 11, strataAmp: 0.03, lumps: 0.3, craterMax: 0.3, ...o });
+    const rock = buildRock({ craters: 3, planes: 12, cleaves: 7, strata: 11, strataAmp: 0.03, lumps: 0.3, craterMax: 0.3, ...o, level: Math.max(5,o.level-budget) });
     const mesh = new THREE.Mesh(rock.geometry, mkIce(o.seed));
     mesh.position.set(...o.pos); if (o.rot) mesh.rotation.set(...o.rot);
     mesh.castShadow = mesh.receiveShadow = true; mesh.updateMatrixWorld();
@@ -133,7 +137,7 @@ export async function create({ renderer, W, H, q }) {
 
   // ---- instanced ice ----
   const R = rng(20262);
-  const variants = (level, n, seed, o = {}) => Array.from({ length: n }, (_, i) => buildRock({ seed: seed + i * 13, level, radius: 1, scale: [1 + 0.7 * R(), 0.55 + 0.35 * R(), 0.7 + 0.4 * R()], craters: level > 3 ? 2 : 0, planes: 9 + Math.floor(R() * 6), cleaves: 4, strata: 7, lumps: 0.28, cells: 0.12, ...o }).geometry);
+  const variants = (level, n, seed, o = {}) => Array.from({ length: n }, (_, i) => buildRock({ seed: seed + i * 13, level: Math.max(0,level-budget), radius: 1, scale: [1 + 0.7 * R(), 0.55 + 0.35 * R(), 0.7 + 0.4 * R()], craters: level > 3 ? 2 : 0, planes: 9 + Math.floor(R() * 6), cleaves: 4, strata: 7, lumps: 0.28, cells: 0.12, ...o }).geometry);
   const vMid = variants(4, 3, 301), vSm = variants(3, 4, 401), vPb = variants(2, 4, 501, { cleaves: 2, fine: 0 }), vTy = variants(1, 3, 601, { cleaves: 1, fine: 0, planes: 6 });
   const instMat = iceMaterial(renderer, { sunDir, sunCol: SUN });
   const corridor = [], sight = [];
@@ -189,7 +193,20 @@ export async function create({ renderer, W, H, q }) {
   }
   let nInst = 0;
   const belt = [];
-  const addSet = (geos, lists, cast) => geos.forEach((g, i) => { if (lists[i].length) { const mesh = instancedRocks(g, instMat, lists[i], R, { cast }); scene.add(mesh); belt.push(mesh); nInst += lists[i].length; } });
+  const addSet = (geos, lists, cast) => geos.forEach((g,i) => {
+    // Partition the belt so Three.js can cull whole groups behind the pilot.
+    const groups = new Map();
+    for (const item of lists[i]) {
+      const key = budget ? Math.floor(item.p[0]/800)*100+Math.floor(item.p[2]/800) : 0;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    for (const items of groups.values()) {
+      const mesh=instancedRocks(g,instMat,items,R,{cast});
+      mesh.frustumCulled=!!budget;
+      scene.add(mesh); belt.push(mesh); nInst+=items.length;
+    }
+  });
   addSet(vMid, sets.mid, true); addSet(vSm, sets.sm, true); addSet(vSm, sets.smf, false); addSet(vPb, sets.pb, true); addSet(vPb, sets.pbf, false); addSet(vTy, sets.ty, false);
   // a ring of fragments that travels and turns with the tumbling berg
   const tumGroup = new THREE.Group(); scene.add(tumGroup);

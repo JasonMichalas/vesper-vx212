@@ -10,23 +10,26 @@ import { buildProps } from '../env/spaceport/props.js';
 
 export async function create({ renderer, W, H, q }) {
   const scene = new THREE.Scene();
+  const live = q.has('fly') && !!q.get('lite');
   const gy = GEAR.groundY;
   const camera = new THREE.PerspectiveCamera(30, W / H, 0.2, 20000);
   const SUN = [-0.80, 0.085, -0.59];
-  const sky = makeSky(renderer, { sunDir: SUN, W, H });
+  const sky = makeSky(renderer, { sunDir: SUN, W: live ? W*0.75 : W, H: live ? H*0.75 : H });
   scene.add(sky.dome);
   scene.fog = new THREE.FogExp2(new THREE.Color(0.1, 0.06, 0.08), 0.00042);
 
   const props = buildProps(renderer, { gy, sun: sky.sun });
   scene.add(props.group);
-  const ground = makeGround(renderer, { y: gy, W, H, lamps: props.lamps });
+  const ground = makeGround(renderer, { y: gy, W: live ? Math.ceil(W/2) : W, H: live ? Math.ceil(H/2) : H, lamps: props.lamps });
   scene.add(ground.mesh);
 
   const fighter = await buildFighter(renderer, { texRes: +(q.get('tex') || 4096) });
   scene.add(fighter.group);
 
   // reflection probe: the sky plus a dark ground and the brightest lamps
+  if (live) sky.equiRT.setSize(3072,1536);
   sky.bakeEqui();
+  if (live) sky.domeMat.uniforms.useView.value=0;
   {
     const es = new THREE.Scene();
     const d = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { equi: { value: sky.equiRT.texture }, sunDir: { value: sky.sun } },
@@ -42,10 +45,10 @@ export async function create({ renderer, W, H, q }) {
   }
 
   // lights: low sun (soft-edged), shadowed sky light, a few lamp fills on the craft
-  const sunL = shadowLight(46, 4096, 260); sunL.color.setRGB(3.2, 1.25, 0.45); scene.add(sunL, sunL.target);
-  const skyL = shadowLight(40, 2048, 120); scene.add(skyL, skyL.target);
+  const sunL = shadowLight(46, live ? 2048 : 4096, 260); sunL.color.setRGB(3.2, 1.25, 0.45); scene.add(sunL, sunL.target);
+  const skyL = shadowLight(40, live ? 1024 : 2048, 120); scene.add(skyL, skyL.target);
   // flood mast key: warm, soft (the lamp bank is 3.4 m wide), from camera-right
-  const keyL = shadowLight(22, 2048, 60); keyL.color.setRGB(props.key.c[0] * 2.4, props.key.c[1] * 2.4, props.key.c[2] * 2.4); scene.add(keyL, keyL.target);
+  const keyL = shadowLight(22, live ? 1024 : 2048, 60); keyL.color.setRGB(props.key.c[0] * 2.4, props.key.c[1] * 2.4, props.key.c[2] * 2.4); scene.add(keyL, keyL.target);
   const keyP = new THREE.Vector3(...props.key.p);
   for (const l of props.fills) { const p = new THREE.PointLight(new THREE.Color(...l.c), l.i, l.d || 0, 2); p.position.set(...l.p); scene.add(p); }
 
@@ -61,6 +64,7 @@ export async function create({ renderer, W, H, q }) {
     sky: { pos: [30, 0, 20], at: [-60, 45, -50], fov: 50, fstop: 16 },
     top: { pos: [0.01, 140, 0], at: [0, 0, 0], fov: 50, fstop: 16 },
   };
+  if (live) { skyL.castShadow=false; keyL.castShadow=false; }
   const origin = new THREE.Vector3(0, -0.5, 0), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), o = [0, 0, 0];
   const sunT1 = new THREE.Vector3().crossVectors(sky.sun, new THREE.Vector3(0, 1, 0)).normalize(), sunT2 = new THREE.Vector3().crossVectors(sunT1, sky.sun);
   // the sequence: three set-ups cut together (times in seconds)
@@ -93,6 +97,7 @@ export async function create({ renderer, W, H, q }) {
     },
     begin(t) {
       stage.update(t); camera.updateMatrixWorld(true);
+      if (live) return; // sample the baked sky in both views
       sky.shared.cloudTime.value = t;
       sky.renderView(sky.main, camera);
       sky.renderView(sky.mirror, ground.setMirror(camera));
@@ -114,6 +119,7 @@ export async function create({ renderer, W, H, q }) {
       aimLight(skyL, tmp, origin);
       tmp.copy(keyP); tmp.x += (u[6] - 0.5) * 3.4; tmp.y += (u[5] - 0.5) * 1.6; tmp.z += (u[7] - 0.5) * 2;
       aimLight(keyL, tmp.sub(origin).normalize(), origin);
+      if (live && camera.position.y>=65) return;
       // planar reflection for the wet ground
       camera.updateMatrixWorld(true);
       const vc = ground.setMirror(camera);

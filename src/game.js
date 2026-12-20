@@ -3,12 +3,14 @@
 export async function startGame({ app, pipeline, q, gpu }) {
   const hud = document.getElementById('hud'), loading = document.getElementById('loading'), ui = document.getElementById('ui');
   loading.textContent = 'Fuelling the fighter...';
-  const intro = await app.getStage('arena');
+  const quick=q.has('quick');
+  document.getElementById('fast').hidden=quick;
+  const intro = quick ? null : await app.getStage('arena');
   loading.textContent = 'Arming weapons...';
   const space = await app.getStage(new URLSearchParams(location.search).get('space') || 'iceduel');
-  let s = intro, S = intro.state, mode = 'menu';
+  let s = intro || space, S = s.state, mode = 'menu';
   const use = st => { s = st; S = st.state; st.attach(); window.game = { stage: s, state: S }; };
-  use(intro);
+  use(s);
   const keys = new Set(), samples = +(q.get('samples') || 3), LITE = !!q.get('lite');
   ui.style.display = 'none'; ui.classList.add('game');
   ui.innerHTML = `<span id="g-score"></span><span id="g-wave"></span><span id="g-sh"><i id="g-shf"></i></span><span id="g-left"></span><a href="./" id="g-film">Menu</a>`;
@@ -32,10 +34,17 @@ export async function startGame({ app, pipeline, q, gpu }) {
     boom: v => { tone(90, 22, 1.7, 0.7 * v, 'sine'); burst(1.6, 2200, 70, 0.55 * v, 'lowpass', 0.5); burst(0.35, 7000, 800, 0.2 * v); }, hurt: () => { tone(160, 50, 0.45, 0.28); burst(0.3, 1200, 200, 0.22); },
     wave: () => { [440, 587, 740].forEach((f, i) => setTimeout(() => tone(f, f * 1.01, 0.5, 0.07, 'triangle'), i * 140)); }, over: () => { tone(220, 40, 2.4, 0.3, 'sawtooth'); } };
 
-  const begin = () => { if (mode !== 'menu') return; mode = 'intro'; audio(); show(''); cap.style.opacity = 1; cap.innerHTML = 'VX-212 — cleared for takeoff<br><small>Esc to skip</small>'; setTimeout(() => { cap.style.opacity = 0; }, 4500); };
+  const begin = () => { if (mode !== 'menu') return; mode = 'intro'; last=performance.now(); audio(); show(''); cap.style.opacity = 1; cap.innerHTML = 'VX-212 — cleared for takeoff<br><small>Esc to skip</small>'; setTimeout(() => { cap.style.opacity = 0; }, 4500); };
   const toSpace = () => { if (mode === 'space') return; mode = 'space'; space.reset(); use(space); S.started = true; fadeIn = 1; ui.style.display = ''; cap.style.opacity = 0; };
+  const jump = () => { if (mode === 'menu') audio(); show(''); toSpace(); fadeIn=0; fade.style.opacity=0; last=performance.now(); };
+  const button = document.createElement('button');
+  button.textContent = quick ? 'Start combat' : 'Skip to combat';
+  button.addEventListener('click',jump);
+  if (quick) show('<b>VESPER — QUICK PLAY</b><br>W / S to pitch · A / D to steer<br>Hold Space to shoot. Green brackets mean target lock.<br>On touchscreens, drag to steer and fire.<br>');
+  msg.append(document.createElement('br'),button);
+  msg.addEventListener('click',e=>{ if(mode==='menu' && e.target!==button) quick ? jump() : begin(); });
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-    if (mode === 'menu') { begin(); return; }
+    if (mode === 'menu') { if(e.target===button && (k==='enter'||k===' ')) return; quick ? jump() : begin(); return; }
     if (k === 'escape' && mode === 'intro') { toSpace(); return; }
     if (mode !== 'space') return;
     if (e.repeat && ['p','r','f'].includes(k)) return;
@@ -43,7 +52,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); keys.add(k); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
   let drag = null;
-  cv.addEventListener('pointerdown', e => { if (mode === 'menu') { begin(); return; } drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 }; keys.add('mouse'); });
+  cv.addEventListener('pointerdown', e => { if (mode === 'menu') { quick ? jump() : begin(); return; } drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 }; keys.add('mouse'); });
   addEventListener('pointermove', e => { if (drag) { drag.dx = Math.max(-1, Math.min(1, (e.clientX - drag.x) / 140)); drag.dy = Math.max(-1, Math.min(1, (e.clientY - drag.y) / 140)); } });
   addEventListener('pointerup', () => { drag = null; keys.delete('mouse'); });
   cv.style.touchAction='none';
@@ -53,18 +62,24 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const axis = (a, b) => (a.some(k => keys.has(k)) ? 1 : 0) - (b.some(k => keys.has(k)) ? 1 : 0);
 
   loading.style.display = 'none';
+  let lastMode='', fpsTime=0, frames=0;
   const loop = now => {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * 0.08;
+    if (paused || (mode==='menu' && lastMode===mode)) { last=now; requestAnimationFrame(loop); return; }
+    lastMode=mode;
+    const elapsed = Math.max(0, (now-last)/1000); last=now;
+    const dt = Math.min(mode === 'intro' ? 0.1 : 0.05, elapsed); fpsTime+=elapsed; frames++;
+    if(fpsTime>=0.6){ fps=frames/fpsTime; fpsTime=0; frames=0; }
     const inSpace = mode === 'space';
-    if (mode === 'intro' && !window.__freeze) { t += dt; tIntro += dt; intro.step(dt, { x: 0, y: 0 });
+    if (mode === 'intro' && !window.__freeze) { t += dt; tIntro += dt; const steps=Math.max(1,Math.ceil(dt*60));
+      for(let i=0;i<steps;i++) intro.step(dt/steps, { x: 0, y: 0 });
       if (ac) { audio.hf.frequency.value = 120 + 700 * Math.min(1, tIntro / 8); audio.hg.gain.value = 0.1 + 0.3 * Math.min(1, tIntro / 8); }
-      const f = Math.max(0, Math.min(1, (S.pos.y - 380) / 260)); fade.style.opacity = f; fade.style.background = 'radial-gradient(ellipse at center, #ffe9d2, #f3b39a 70%, #c98aa6)'; if (f >= 1) toSpace(); }
+      const f = Math.max(0, Math.min(1, (S.pos.y - 380) / 260)); fade.style.opacity = f; fade.style.background = 'radial-gradient(ellipse at center, #ffe9d2, #f3b39a 70%, #c98aa6)'; if (f >= 1) { toSpace(); requestAnimationFrame(loop); return; } }
     else if (inSpace && !paused) { t += dt;
       s.step(dt, { x: axis(['d', 'arrowright'], ['a', 'arrowleft']) + (drag ? drag.dx : 0), y: axis(['w', 'arrowup'], ['s', 'arrowdown']) - (drag ? drag.dy : 0), boost: keys.has('shift'), fire: keys.has(' ') || keys.has('mouse') });
       if (ac) { for (const [k, v] of S.events) if (sfx[k]) sfx[k](v); audio.hf.frequency.value = 130 + 260 * S.boost; audio.hg.gain.value = 0.12 + 0.2 * S.boost; } S.events.length = 0;
       if (S.over && !S.shown) { S.shown = true; show(`<b>SHOT DOWN</b><br>Score ${S.score}<br>Wave ${S.wave} &nbsp; Kills ${S.kills}<br><br><i>R to fly again</i>`); } if (!S.over) S.shown = false;
       if (fadeIn > 0) { fadeIn = Math.max(0, fadeIn - dt / 1.6); fade.style.opacity = fadeIn; } }
-    pipeline.render(s, t, { samples: LITE ? (mode === 'intro' ? 2 : 1) : (mode === 'intro' || (inSpace && !paused)) ? (mode === 'intro' ? 5 : samples) : 12, frame: Math.round(t * 60) });
+    if (!(quick && mode==='menu')) pipeline.render(s, t, { samples: LITE ? 1 : (mode === 'intro' || (inSpace && !paused)) ? (mode === 'intro' ? 5 : samples) : 12, frame: Math.round(t * 60) });
     if (inSpace) {
       $('g-score').textContent = `SCORE ${S.score}`; $('g-wave').textContent = `WAVE ${S.wave}`; $('g-left').textContent = `HOSTILES ${S.left}`; $('g-shf').style.width = S.shield + '%'; $('g-shf').style.background = S.shield < 30 ? '#ff4630' : '#4fe0ff';
       warn.style.display = S.warn ? '' : 'none'; vig.style.opacity = S.hurt * 0.9;
