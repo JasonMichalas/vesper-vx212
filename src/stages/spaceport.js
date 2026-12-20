@@ -27,7 +27,6 @@ export async function create({ renderer, W, H, q }) {
   scene.add(fighter.group);
 
   // reflection probe: the sky plus a dark ground and the brightest lamps
-  if (live) sky.equiRT.setSize(3072,1536);
   sky.bakeEqui();
   if (live) sky.domeMat.uniforms.useView.value=0;
   {
