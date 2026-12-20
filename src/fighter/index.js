@@ -49,7 +49,8 @@ export async function buildFighter(renderer, opts = {}) {
 }
 async function buildFighterOnce(renderer, { texRes = 4096, parts = {} } = {}) {
   // ?tex=2048 caps the hull texture size on every stage (for low GPU memory)
-  const cap = +new URLSearchParams(location.search).get('tex'); if (cap) texRes = Math.min(texRes, cap);
+  const params = new URLSearchParams(location.search);
+  const cap = +(params.get('tex') ?? (['fly', 'stage', 'capture'].some(k => params.has(k)) ? 0 : 1024)); if (cap) texRes = Math.min(texRes, cap);
   const group = new THREE.Group(); group.name = 'fighter';
   const top = paintTop(renderer, texRes), bottom = paintBottom(renderer, texRes);
   const body = new THREE.Mesh(buildBodyGeometry(), [skinMaterial(top), skinMaterial(bottom, { clearcoat: 0.12, normalScale: new THREE.Vector2(0.7, 0.7) })]);

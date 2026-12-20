@@ -11,7 +11,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   use(intro);
   const keys = new Set(), samples = +(q.get('samples') || 3), LITE = !!q.get('lite');
   ui.style.display = 'none'; ui.classList.add('game');
-  ui.innerHTML = `<span id="g-score"></span><span id="g-wave"></span><span id="g-sh"><i id="g-shf"></i></span><span id="g-left"></span><a href="./" id="g-film">Film</a>`;
+  ui.innerHTML = `<span id="g-score"></span><span id="g-wave"></span><span id="g-sh"><i id="g-shf"></i></span><span id="g-left"></span><a href="./" id="g-film">Menu</a>`;
   const $ = id => document.getElementById(id), cv = document.getElementById('c');
   const mk = (id, txt = '') => { const d = document.createElement('div'); d.id = id; d.textContent = txt; document.body.appendChild(d); return d; };
   const msg = mk('g-msg'), cross = mk('g-cross'), warn = mk('g-warn', 'LEAVING COMBAT ZONE'), vig = mk('g-hurt'), fade = mk('g-fade'), cap = mk('g-cap');

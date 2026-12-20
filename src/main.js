@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { Pipeline } from './core/pipeline.js';
 
 const q = new URLSearchParams(location.search);
+// Shared links can include tracking parameters. Start the game unless a mode is requested.
+if (!['fly', 'stage', 'capture'].some(key => q.has(key))) {
+  q.set('fly', '1');
+  for (const [key, value] of Object.entries({ lite: '1', w: '720', h: '900', tex: '1024' })) {
+    if (!q.has(key)) q.set(key, value);
+  }
+}
 const W = +(q.get('w') || 1080), H = +(q.get('h') || 1350);
 const canvas = document.getElementById('c');
 canvas.width = W; canvas.height = H;

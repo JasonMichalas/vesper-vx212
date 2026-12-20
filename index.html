@@ -39,7 +39,6 @@
   body.capture #hud, body.capture #ui, body.capture #loading, body.clean #hud, body.clean #ui { display: none; }
   body.idle #ui, body.idle #hud { opacity: 0; }
 </style>
-<script>(() => { const D = 'fly=1&lite=1&w=720&h=900&tex=1024', O = URLSearchParams; window.URLSearchParams = class extends O { constructor(i) { super(i === location.search && !i ? D : i); } }; })();</script>
 <script type="importmap">
 { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
@@ -49,6 +48,6 @@
 <div id="hud"></div>
 <div id="loading">Loading…</div>
 <div id="ui" style="display:none"></div>
-<script type="module" src="/src/main.js"></script>
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 # VESPER VX-212 — space combat
 
+[Play VESPER VX-212](https://jasonmichalas.github.io/vesper-vx212/)
+
 A playable three.js game: cinematic takeoff from a dusk spaceport, then a dogfight in the ice rings of a gas giant.
 All graphics, models, textures and sound are generated in code (no imported assets).
 
