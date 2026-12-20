@@ -1,11 +1,17 @@
-# VESPER VX-212 — space combat
+# VESPER: SHATTERPOINT
 
-[Play VESPER VX-212](https://jasonmichalas.github.io/vesper-vx212/)
+[Play in your browser](https://jasonmichalas.github.io/vesper-vx212/) · [Jump straight into combat](https://jasonmichalas.github.io/vesper-vx212/?quick=1&v=shatterpoint)
 
-A playable three.js game: cinematic takeoff from a dusk spaceport, then a dogfight in the ice rings of a gas giant.
-All graphics, models, textures and sound are generated in code (no imported assets).
+Pilot the VX-212 from a dusk spaceport into the ice rings of a gas giant. Fly alongside two wingmen, dodge drifting ice and take on a cruiser.
 
-**Controls:** W/S pitch, A/D turn, Shift boost, Space or click to fire, P pause, R restart, F fullscreen, Esc skips the intro.
+For a guided flight, [land on HELIAD](https://jasonmichalas.github.io/vesper-vx212/?voyage=dock) or [fly through the gate](https://jasonmichalas.github.io/vesper-vx212/?voyage=gate).
 
-**Needs** a desktop browser with WebGL2 and a dedicated GPU for the best result. Lite mode (default) renders 720x900 with light anti-aliasing;
-for the full-quality look open `?fly=1&w=1080&h=1350` (needs a strong GPU).
+## Flight controls
+
+- **W / S** pitch, **A / D** turn, **Q / E** roll
+- **Shift** boosts speed. Hold **C** to brake for tighter turns.
+- **Space or click** fires. Green brackets indicate a target lock.
+- **P** pauses and opens steering settings. **R** restarts.
+- **F** toggles fullscreen. **Esc** skips the opening takeoff.
+
+Built with Three.js. Use a desktop browser with WebGL2 and a dedicated GPU for the best performance.

@@ -30,7 +30,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const cruiserPoint=space.state.pos.clone();
   let paused = false, t = 0, tIntro = 0, last = performance.now(), fps = 60, fadeIn = 0;
   const show = h => { msg.innerHTML = h; msg.style.display = h ? '' : 'none'; };
-  show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
+  show('<b>VESPER: SHATTERPOINT</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
 
   // ---- sound: everything synthesised live
   let ac = null, mix = null, noise = null;
@@ -58,7 +58,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const button = document.createElement('button');
   button.textContent = quick ? 'Start combat' : 'Skip to combat';
   button.addEventListener('click',jump);
-  if (quick) show('<b>VESPER — ICE STRIKE</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to fire at green brackets. Aim directly at the cruiser to break its hull.<br>Drag to steer and fire · P for flight options<br>');
+  if (quick) show('<b>VESPER: SHATTERPOINT</b><br>W / S to loop · A / D to turn · Q / E to roll<br>Shift to boost · C for tight turns<br>Hold Space to fire at green brackets. Aim directly at the cruiser to break its hull.<br>Drag to steer and fire · P for flight options<br>');
   msg.append(document.createElement('br'),adjust,document.createElement('br'),button);
   const ports=document.createElement('div');ports.className='ports';
   ports.innerHTML='<a href="?voyage=dock&v=ice15">Land on HELIAD</a><a href="?voyage=gate&v=ice15">Fly the Gate</a>';
