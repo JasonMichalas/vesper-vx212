@@ -236,7 +236,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
     return n; };
   const avoidRocks = (pos, dir, rad, look, out) => { out.set(0, 0, 0);
     for (let j = 0; j < RK.length; j++) { const a = RK[j]; if (a.dead > 0) continue; vp.copy(a.pos).sub(pos); const s = vp.dot(dir); if (s < 0 || s > look + a.r) continue;
-      const R = a.r + rad + 34; vq.copy(dir).multiplyScalar(s).sub(vp); const l2 = vq.lengthSq(); if (l2 > R * R) continue;
+      const R = a.r + rad + 22; vq.copy(dir).multiplyScalar(s).sub(vp); const l2 = vq.lengthSq(); if (l2 > R * R) continue;
       const l = Math.sqrt(l2); if (l < 1e-3) vq.crossVectors(dir, Y).normalize(); else vq.multiplyScalar(1 / l);
       out.addScaledVector(vq, (1 - Math.min(1, s / (look + a.r))) * (1.2 - l / R) * 2.2); }
     return out; };
@@ -270,7 +270,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       if (stage.auto && !S.over) { // film autopilot: hunt the best-aligned enemy, else the capital ship; fire when lined up
         let best = null, bs = -9; for (const e of E) if (e.alive) { v1.copy(e.pos).sub(S.pos); const d = v1.length(); const sc = v1.divideScalar(d).dot(fwd) * 2 - d / 900 + (e.kind ? 0.2 : 0); if (sc > bs) { bs = sc; best = e; } }
         let tp = null, td = 0; if (best) { td = best.pos.distanceTo(S.pos); tp = v2.copy(best.pos).addScaledVector(best.dir, (best.mode ? 150 : 125) * td / 900); } else if (CAP.alive) { td = CAP.pos.distanceTo(S.pos); tp = v2.copy(CAP.pos).add(v3.set(0, 18, 0).applyQuaternion(CAP.quat).addScaledVector(CAP.dir, 40 * Math.sin(S.t * 0.7))); }
-        if (tp) { avoidRocks(S.pos, fwd, 9, 340, avoidV); if (avoidV.lengthSq() > 0) { v3.copy(tp).sub(S.pos); const L = v3.length(); v3.normalize().addScaledVector(avoidV, 2.4).normalize(); tp.copy(S.pos).addScaledVector(v3, L); } }
+        if (tp) { avoidRocks(S.pos, fwd, 9, 340, avoidV); if (avoidV.lengthSq() > 0) { v3.copy(tp).sub(S.pos); const L = v3.length(); v3.normalize().addScaledVector(avoidV, 1.3).normalize(); tp.copy(S.pos).addScaledVector(v3, L); } }
         if (tp) { const d = v3.copy(tp).sub(S.pos); const dd = d.length(); let dy = Math.atan2(-d.z, d.x) - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); const wp = Math.asin(clamp(d.y / dd, -1, 1));
           inp = { x: -clamp(dy * 2.4, -1, 1), y: clamp(wp, -0.9, 0.9), boost: dd > 1100, fire: d.normalize().dot(fwd) > (best ? 0.992 : 0.996) && dd < (best ? 800 : 1000) && !blocked(S.pos, tp) };
           if (CAP.alive && !best && dd < 120) inp.y = 0.5; }
