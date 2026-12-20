@@ -221,28 +221,142 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
   function spawnWave() {
     S.wave++; const n = Math.min(NE, 2 + S.wave * 2); let k = 0;
     for (const e of E) { if (k >= n) break; if (e.alive) continue; k++; e.alive = true; e.kind = cfg.noDrones || (cfg.raiders !== false && S.wave >= 2 && k % 2 === 0) ? 1 : 0; e.hp = (e.kind ? 4 : 3) + Math.floor(S.wave / 3); e.cool = rnd(1, 3); e.mode = 0; e.timer = 0; e.hit = 0;
-      do { rdir(e.pos).multiplyScalar(rnd(900, 1500)); e.pos.y = Math.abs(e.pos.y) * 0.45; e.pos.add(C0); e.pos.y = Math.max(e.pos.y, FLOOR + 60); } while (e.pos.distanceTo(S.pos) < 650); e.dir.copy(S.pos).sub(e.pos).normalize(); }
+      do { rdir(e.pos).multiplyScalar(rnd(900, 1500)); e.pos.y = Math.abs(e.pos.y) * 0.45; e.pos.add(C0); e.pos.y = Math.max(e.pos.y, FLOOR + 60); } while (e.pos.distanceTo(S.pos) < 650);
+      // Give a new pilot an immediate firing opportunity on a clear approach.
+      if (cfg.belt && S.wave===1 && k===1 && !stage.auto) {
+        for (const range of [680,520,380,270]) {
+          v1.copy(S.pos).addScaledVector(fwd,range).addScaledVector(Y,range*0.055);
+          if (!trace(S.pos,v1,10)) { e.pos.copy(v1); break; }
+        }
+      }
+      e.dir.copy(S.pos).sub(e.pos).normalize(); }
     if (cfg.capital !== false && S.wave % 4 === 3) spawnCap(); S.left = E.filter(e => e.alive).length; S.events.push(['wave', S.wave]);
   }
   const segHit = (a, b, c, r) => { v1.copy(b).sub(a); const l2 = v1.lengthSq() || 1, t = clamp(v2.copy(c).sub(a).dot(v1) / l2); return v2.copy(a).addScaledVector(v1, t).distanceToSquared(c) < r * r; };
 
   // ---- solid rocks: nothing flies through ice. Craft are pushed out of any rock, AI steers around rocks ahead,
   // and nobody fires through one.
-  const RK = A.slice(); for (const h of (cfg.solids || [])) RK.push({ pos: h.pos, r: h.r, dead: 0 });   // rocks plus the big hero bergs
+  // Match ice to the rendered instances. Index the stationary belt by X/Z
+  // so even very dense fields only cost a few nearby checks per bolt.
+  const RK = A.slice(), grid = new Map(), orbiters = [];
+  const matrix = new THREE.Matrix4(), normal = new THREE.Vector3(), delta = new THREE.Vector3();
   const vp = new THREE.Vector3(), vq = new THREE.Vector3(), avoidV = new THREE.Vector3(), vn = new THREE.Vector3();
-  const rockPush = (pos, rad, out) => { let n = 0;
-    for (let j = 0; j < RK.length; j++) { const a = RK[j]; if (a.dead > 0) continue; const R = a.r * 0.94 + rad; vp.copy(pos).sub(a.pos); const d2 = vp.lengthSq(); if (d2 >= R * R) continue;
-      const d = Math.sqrt(d2) || 1e-3; vp.multiplyScalar(1 / d); pos.addScaledVector(vp, R - d); if (out) out.copy(vp); n++; }
-    return n; };
-  const avoidRocks = (pos, dir, rad, look, out) => { out.set(0, 0, 0);
-    for (let j = 0; j < RK.length; j++) { const a = RK[j]; if (a.dead > 0) continue; vp.copy(a.pos).sub(pos); const s = vp.dot(dir); if (s < 0 || s > look + a.r) continue;
-      const R = a.r + rad + 22; vq.copy(dir).multiplyScalar(s).sub(vp); const l2 = vq.lengthSq(); if (l2 > R * R) continue;
-      const l = Math.sqrt(l2); if (l < 1e-3) vq.crossVectors(dir, Y).normalize(); else vq.multiplyScalar(1 / l);
-      out.addScaledVector(vq, (1 - Math.min(1, s / (look + a.r))) * (1.2 - l / R) * 2.2); }
-    return out; };
-  const blocked = (p, q) => { vq.copy(q).sub(p); const L2 = vq.lengthSq() || 1;
-    for (let j = 0; j < RK.length; j++) { const a = RK[j]; if (a.dead > 0) continue; vp.copy(a.pos).sub(p); const t = clamp(vp.dot(vq) / L2); vp.addScaledVector(vq, -t); if (vp.lengthSq() < (a.r * 0.9) ** 2) return true; }
-    return false; };
+  const cell = x => Math.floor(x / 96);
+  const bounds = mesh => {
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    return mesh.geometry.boundingSphere;
+  };
+  for (const a of A) {
+    const sphere = bounds(rocks);
+    a.body = (sphere.radius + sphere.center.length()) * Math.max(a.sc.x, a.sc.y, a.sc.z);
+    a.old = new THREE.Vector3();
+  }
+  for (const mesh of cfg.solids || []) {
+    const ball = bounds(mesh);
+    RK.push({ pos: mesh.position, body: ball.radius + ball.center.length() });
+  }
+  for (const mesh of [...(cfg.belt || []), ...(cfg.satellites?.children || [])]) {
+    const ball = bounds(mesh);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const body = ball.radius * matrix.getMaxScaleOnAxis();
+      if (body < 1.5) continue; // fine ice spray
+      const pos = ball.center.clone().applyMatrix4(matrix);
+      const a = { pos, body };
+      if (mesh.parent === cfg.satellites) {
+        a.local = pos.clone(); orbiters.push(a); continue;
+      }
+      for (let x = cell(pos.x-body); x <= cell(pos.x+body); x++)
+        for (let z = cell(pos.z-body); z <= cell(pos.z+body); z++) {
+          const key = x*65536+z;
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push(a);
+        }
+    }
+  }
+  const nearby = (p, q, pad, visit) => {
+    for (const a of RK) if (!(a.dead > 0)) visit(a);
+    if (cfg.satellites && cfg.satellites.position.distanceToSquared(p) < (600+p.distanceTo(q))**2)
+      for (const a of orbiters) visit(a);
+    const x1 = cell(Math.max(p.x,q.x)+pad), z1 = cell(Math.max(p.z,q.z)+pad);
+    for (let x=cell(Math.min(p.x,q.x)-pad); x<=x1; x++)
+      for (let z=cell(Math.min(p.z,q.z)-pad); z<=z1; z++) {
+        const list = grid.get(x*65536+z);
+        if (list) for (const a of list) visit(a);
+      }
+  };
+  // First sphere entry in relative motion, including a fast boost or a moving rock.
+  const trace = (p, q, rad, moving=false) => {
+    let hit = null, t = 2;
+    nearby(p,q,rad,a => {
+      const start = moving && a.old ? a.old : a.pos;
+      vp.subVectors(p,start); vq.subVectors(q,a.pos).sub(vp);
+      const c = vp.lengthSq() - (a.body+rad)**2, b = vp.dot(vq);
+      if (c <= 0) { if (!rad || b < 0) { hit=a; t=0; } return; }
+      if (b >= 0) return;
+      const d = vq.lengthSq(), disc = b*b-d*c;
+      if (disc < 0) return;
+      const u = c / (-b + Math.sqrt(disc));
+      if (u <= 1 && u < t) { hit=a; t=u; }
+    });
+    return hit && { rock:hit, t };
+  };
+  const rockPush = (pos, rad, out) => {
+    let n=0;
+    for (let pass=0; pass<(out ? 32 : 5); pass++) {
+      const before=n;
+      nearby(pos,pos,rad,a => {
+        const R=a.body+rad;
+        vp.subVectors(pos,a.pos);
+        if (vp.lengthSq() >= R*R) return;
+        if (!vp.lengthSq()) vp.copy(Y);
+        vp.normalize(); pos.copy(a.pos).addScaledVector(vp,R+0.02);
+        if (out) out.copy(vp);
+        n++;
+      });
+      if (n===before) break;
+    }
+    // A closing wedge may have no room left. Recover along the belt normal.
+    if (out && n) {
+      const side=pos.y>=0 ? 1 : -1;
+      for (let i=0;i<12;i++) {
+        const y=pos.y;
+        nearby(pos,pos,rad,a=>{
+          const R=a.body+rad;
+          if (pos.distanceToSquared(a.pos)>=R*R) return;
+          const h=Math.sqrt(Math.max(0,R*R-(pos.x-a.pos.x)**2-(pos.z-a.pos.z)**2));
+          pos.y=a.pos.y+side*(h+0.03);
+          out.subVectors(pos,a.pos).normalize();
+        });
+        if (pos.y===y) break;
+      }
+    }
+    return n;
+  };
+  const avoidRocks = (pos, dir, rad, look, out) => {
+    out.set(0,0,0);
+    delta.copy(pos).addScaledVector(dir,look);
+    nearby(pos,delta,rad+12,a => {
+      vp.subVectors(a.pos,pos);
+      const s=vp.dot(dir), R=a.body+rad+12;
+      if (s<0 || s>look+a.body) return;
+      vq.copy(dir).multiplyScalar(s).sub(vp);
+      const l=vq.length();
+      if (l>=R) return;
+      if (l<0.01) vq.copy(Y); else vq.divideScalar(l);
+      out.addScaledVector(vq,(1-s/(look+a.body))*(1.2-l/R)*2.2);
+    });
+    return out;
+  };
+  const blocked = (p,q) => !!trace(p,q,0);
+  const lead = new THREE.Vector3(), muzzle = new THREE.Vector3(), sight = new THREE.Vector3();
+  const intercept = (e, origin, speed) => {
+    const velocity = (e.mode ? 150 : 118)*(e.kind ? 1.12 : 1);
+    lead.subVectors(e.pos,origin);
+    const b=velocity*lead.dot(e.dir), k=speed*speed-velocity*velocity;
+    const time=(b+Math.sqrt(b*b+k*lead.lengthSq()))/k;
+    return lead.copy(e.pos).addScaledVector(e.dir,velocity*time);
+  };
 
   const spawnCap = (pos, dir, hp) => {
     CAP.alive = true; CAP.dying = 0; CAP.hp = CAP.max = hp || cfg.capHp || 140; capMesh.visible = true;
@@ -262,7 +376,7 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
     scene, camera, views: { chase: {} }, state: S, fighter, enemies: E,
     look: { exposure: 1.05, bloom: 0.2, grain: 0.02, ca: 0.016, vignette: 0.55, contrast: 1.14, sat: 1.28, lift: [0, 0.012, 0.03], gain: [1.04, 1.0, 0.95] },
     setView() {}, setParams() {},
-    reset() { S.t = 0; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / 5); } },
+    reset() { S.t = 0; S.turn=0; S.lift=0; S.bump=-1; S.lock=null; S.cool=0; S.events.length=0; S.shown=false; S.sight=sight; if (cfg.seed) RAND = mulberry(cfg.seed); for (const e of E) e.alive = false; for (const a of AL) a.alive = false; CAP.alive = false; CAP.dying = 0; capMesh.visible = false; Object.assign(S, { grace: cfg.takeoff ? 0 : 5, t0: 0, shotId: -1, yaw: cfg.yaw ?? (cfg.takeoff ? 0 : -0.2), pitch: 0, roll: 0, speed: cfg.takeoff ? 0 : 110, score: 0, wave: 0, kills: 0, shield: 100, over: false, dead: false, boost: 0, shake: 0, flash: 0, waveT: 2, left: 0, hurt: 0 }); S.pos.copy(START); S.phase = cfg.takeoff ? 'takeoff' : 'fly'; S.gear = cfg.takeoff ? 1 : 0; camPos.copy(S.pos).add(v1.set(-40, 9, 0)); ship.visible = true; for (const e of E) e.alive = false; for (const b of B) b.life = 0; for (const a of A) { a.dead = 0; a.hp = Math.ceil(a.r / 5); } },
     step(dt, inp) { S.grace = Math.max(0, (S.grace || 0) - dt);
       S.t = (S.t || 0) + dt;
       if (S.over) inp = { x: 0, y: 0, boost: false, fire: false };
@@ -284,34 +398,81 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         if (S.speed < 62) S.pos.y = START.y; if (S.pos.y > (cfg.handoffY || 90)) S.phase = 'fly';
       }
       S.gear = lerp(S.gear ?? 0, S.phase === 'takeoff' && S.pos.y - START.y < 14 ? 1 : 0, 1 - Math.exp(-dt * 1.4));
-      // ---- player
-      const k = 1 - Math.exp(-dt * 4.5);
-      S.roll = lerp(S.roll, -inp.x * 1.15, k); S.yaw -= inp.x * dt * 1.15; S.pitch = clamp(S.pitch + (inp.y * 1.0 - S.pitch) * (1 - Math.exp(-dt * 3)), -1.2, 1.2);
-      // keep the fight near the moon: beyond the arena the nose is eased back toward it
-      S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0) > ARENA_R || S.pos.y < FLOOR + 40); if (S.warn) { const want = Math.atan2(S.pos.z - C0.z, C0.x - S.pos.x); let dy = want - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); S.yaw += clamp(dy, -1, 1) * dt * 1.6; S.pitch = lerp(S.pitch, clamp((C0.y - S.pos.y) / 500, -0.5, 0.5), dt * 2); }
-      if (S.phase !== 'takeoff') S.speed = lerp(S.speed, S.over ? 0 : inp.boost ? 230 : 125, 1 - Math.exp(-dt * 1.8)); S.boost = lerp(S.boost, inp.boost ? 1 : 0, k);
-      q1.setFromAxisAngle(Y, S.yaw); ship.quaternion.copy(q1); ship.quaternion.multiply(q1.setFromAxisAngle(Z, S.pitch)); fwd.set(1, 0, 0).applyQuaternion(ship.quaternion); ship.quaternion.multiply(q1.setFromAxisAngle(X, S.roll));
-      prev.copy(S.pos); S.pos.addScaledVector(fwd, S.speed * dt);
-      if (S.phase !== 'takeoff' && !S.over && rockPush(S.pos, 7, vn)) {   // rocks are solid: slide off, lose speed, scrape
-        let dy = Math.atan2(-vn.z, vn.x) - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); S.yaw += clamp(dy, -1, 1) * dt * 3; S.pitch = clamp(S.pitch + vn.y * dt * 3, -1.2, 1.2);
-        S.speed = Math.max(S.speed * 0.8, 70);
-        if (!S.bump || S.t - S.bump > 0.7) { S.bump = S.t; hurt(10); sparks(S.pos, 16, 9, 6, 3, 70); S.events.push(['bump', 1]); } }
-      ship.position.copy(S.pos);
-      if (!S.over) S.shield = Math.min(100, S.shield + dt * 2.5);
-      if (!S.over && HAS_PLANET && S.pos.distanceTo(PCEN) < MOON_R + 14) hurt(1000); if (S.phase !== 'takeoff' && S.pos.y < FLOOR + 6) { S.pos.y = FLOOR + 6; S.pitch = Math.max(S.pitch, 0.2); if (!S.over) hurt(20 * dt + 0.4); }
-      // ---- guns: alternate wing cannons, slight convergence on the nearest drone in the sights
-      S.cool -= dt;
-      if (inp.fire && S.cool <= 0 && !S.over) { S.cool = 0.075; S.gun = -S.gun;
-        v3.copy(fwd); let best = 0.994; for (const e of E) if (e.alive) { const d = e.pos.distanceTo(S.pos); if (d > 1400) continue; v1.copy(e.pos).addScaledVector(e.dir, 95 * d / 900).sub(S.pos).normalize(); const c = v1.dot(fwd); if (c > best) { best = c; v3.copy(v1); } }
-        v1.set(5, -0.4, 3.4 * S.gun).applyQuaternion(ship.quaternion).add(S.pos); shoot(v1, v3, 900 + S.speed, true);
-        emit(FLASH, v1, fwd.x * S.speed, fwd.y * S.speed, fwd.z * S.speed, 0.06, 5, 2, 8, 10); S.events.push(['shot', 1]); }
       // ---- asteroids
       for (let i = 0; i < NA; i++) { const a = A[i];
         if (a.dead > 0) { a.dead -= dt; if (a.dead <= 0) { a.hp = Math.ceil(a.r / 5); a.dead = 0; } }
-        a.th += a.w * dt; a.pos.set(Math.cos(a.th) * a.a, 0, Math.sin(a.th) * a.a).applyQuaternion(a.tilt).add(cfg.orbit ? C0 : OC);
+        a.old.copy(a.pos); a.th += a.w * dt; a.pos.set(Math.cos(a.th) * a.a, 0, Math.sin(a.th) * a.a).applyQuaternion(a.tilt).add(cfg.orbit ? C0 : OC);
+        if (S.t <= dt) a.old.copy(a.pos);
         q1.setFromAxisAngle(a.ax, a.th * 8 * a.spin + i); m4.compose(a.pos, q1, a.dead > 0 ? zero : a.sc); rocks.setMatrixAt(i, m4);
       }
       rocks.instanceMatrix.needsUpdate = true;
+      for (const a of orbiters) a.pos.copy(a.local).applyQuaternion(cfg.satellites.quaternion).add(cfg.satellites.position);
+      // ---- player
+      const k = 1 - Math.exp(-dt * 4.5);
+      const manual = !!cfg.belt && !stage.auto;
+      const steer = clamp(inp.x,-1,1);
+      S.turn = manual ? lerp(S.turn || 0,steer,1-Math.exp(-dt*(steer ? 10 : 16))) : steer;
+      S.roll = lerp(S.roll,-S.turn*(manual ? 0.79 : 1.15),k);
+      S.yaw -= S.turn*dt*(manual ? 1.42 : 1.15);
+      if (manual) {
+        S.lift = lerp(S.lift || 0,clamp(inp.y,-1,1),1-Math.exp(-dt*(inp.y ? 10 : 17)));
+        S.pitch = clamp(S.pitch + S.lift*dt*1.22,-1.23,1.23);
+      } else S.pitch = clamp(lerp(S.pitch,inp.y,1-Math.exp(-dt*3)),-1.2,1.2);
+      // keep the fight near the moon: beyond the arena the nose is eased back toward it
+      S.warn = S.phase !== 'takeoff' && (S.pos.distanceTo(C0) > ARENA_R || S.pos.y < FLOOR + 40); if (S.warn) { const want = Math.atan2(S.pos.z - C0.z, C0.x - S.pos.x); let dy = want - S.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); S.yaw += clamp(dy, -1, 1) * dt * 1.6; S.pitch = lerp(S.pitch, clamp((C0.y - S.pos.y) / 500, -0.5, 0.5), dt * 2); }
+      if (S.phase !== 'takeoff') S.speed = lerp(S.speed, S.over ? 0 : inp.boost ? 230 : manual ? (inp.fire ? 82 : 106) : 125, 1 - Math.exp(-dt * 1.8)); S.boost = lerp(S.boost, inp.boost ? 1 : 0, k);
+      q1.setFromAxisAngle(Y, S.yaw); ship.quaternion.copy(q1); ship.quaternion.multiply(q1.setFromAxisAngle(Z, S.pitch)); fwd.set(1, 0, 0).applyQuaternion(ship.quaternion); ship.quaternion.multiply(q1.setFromAxisAngle(X, S.roll));
+      prev.copy(S.pos); S.pos.addScaledVector(fwd, S.speed * dt);
+      if (S.phase !== 'takeoff' && !S.over) {
+        const hit = trace(prev,S.pos,10,true);
+        if (hit) {
+          const a=hit.rock;
+          normal.copy(a.old || a.pos).lerp(a.pos,hit.t);
+          vn.copy(prev).lerp(S.pos,hit.t).sub(normal).normalize();
+          delta.subVectors(S.pos,a.pos);
+          delta.addScaledVector(vn,Math.max(0,a.body+10.06-delta.dot(vn)));
+          S.pos.copy(a.pos).add(delta);
+        }
+        if (rockPush(S.pos,10,vn) || hit) {
+          // Bank along the surface. Head-on impacts deflect upward.
+          normal.copy(fwd).addScaledVector(vn,Math.max(0,-fwd.dot(vn)));
+          if (normal.lengthSq()<0.025) normal.copy(Y).addScaledVector(vn,-vn.y);
+          normal.normalize().addScaledVector(vn,0.35).normalize();
+          const dy=Math.atan2(-normal.z,normal.x)-S.yaw;
+          S.yaw+=clamp(Math.atan2(Math.sin(dy),Math.cos(dy)),-1,1)*dt*3.4;
+          S.pitch=lerp(S.pitch,Math.asin(clamp(normal.y,-0.95,0.95)),1-Math.exp(-dt*4));
+          S.speed=Math.max(36,S.speed*Math.exp(-dt*6));
+          if (S.t-S.bump>1) { S.bump=S.t; hurt(6); sparks(S.pos,16,9,6,3,70); S.events.push(['bump',1]); }
+        }
+      }
+      ship.position.copy(S.pos);
+      if (!S.over) S.shield = Math.min(100, S.shield + dt * 2.5);
+      if (!S.over && HAS_PLANET && S.pos.distanceTo(PCEN) < MOON_R + 14) hurt(1000); if (S.phase !== 'takeoff' && S.pos.y < FLOOR + 6) { S.pos.y = FLOOR + 6; S.pitch = Math.max(S.pitch, 0.2); if (!S.over) hurt(20 * dt + 0.4); }
+      // Hold a visible target through small steering corrections, then lead
+      // from each alternating muzzle instead of the centre of the hull.
+      const speed = 1050 + S.speed;
+      let target=null, best=0.978;
+      for (const e of E) if (e.alive) {
+        v1.subVectors(e.pos,S.pos);
+        const d=v1.length();
+        if (d>1400 || d<1) continue;
+        const score=v1.dot(fwd)/d + (S.lock===e ? 0.009 : 0) - d*0.000002;
+        if (score>best && !blocked(S.pos,e.pos) && !blocked(S.pos,intercept(e,S.pos,speed))) {
+          best=score; target=e;
+        }
+      }
+      S.lock=target;
+      sight.copy(S.pos).addScaledVector(fwd,450);
+      S.cool=inp.fire ? S.cool-dt : Math.max(0,S.cool-dt);
+      if (inp.fire && S.cool<=0 && !S.over) {
+        S.cool=0.072+Math.max(-0.04,S.cool);
+        S.gun=-S.gun;
+        muzzle.set(5,-0.4,3.4*S.gun).applyQuaternion(ship.quaternion).add(S.pos);
+        v3.copy(target ? intercept(target,muzzle,speed) : sight).sub(muzzle).normalize();
+        shoot(muzzle,v3,speed,true);
+        emit(FLASH,muzzle,fwd.x*S.speed,fwd.y*S.speed,fwd.z*S.speed,0.06,5,2,8,10);
+        S.events.push(['shot',1]);
+      }
       // ---- drones
       let alive = 0;
       for (let i = 0; i < NE; i++) { const e = E[i];
@@ -366,14 +527,20 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       // ---- bolts
       for (let i = 0; i < NB; i++) { const b = B[i]; if (b.life <= 0) { m4.compose(zero, q1.identity(), zero); bolts.setMatrixAt(i, m4); continue; }
         b.life -= dt; v3.copy(b.pos); b.pos.addScaledVector(b.vel, dt); let gone = (HAS_PLANET && b.pos.distanceTo(PCEN) < MOON_R) || b.pos.y < FLOOR;
+        const cover = !gone && trace(v3,b.pos,0,true);
+        if (cover) b.pos.lerpVectors(v3,b.pos,cover.t);
         if (gone) sparks(b.pos, 8, 9, 4, 1);
         if (!gone && b.mine && CAP.alive && capHit(b.pos, v3, b.pos)) { gone = true; CAP.hp--; sparks(b.pos, 12, 10, 5, 2, 90); emit(FLASH, b.pos, 0, 0, 0, 0.1, 10, 9, 5, 2); S.events.push(['hit', 1]); if (RAND() < 0.12) boom(b.pos, 0.9, false); }
         else if (!gone && b.mine) { for (const e of E) if (e.alive && segHit(v3, b.pos, e.pos, e.kind ? 9 : 11)) { gone = true; e.hp--; e.hit = 1; sparks(b.pos, 22, 10, 2, 8, 110); S.events.push(['hit', 1]);
             if (e.hp <= 0) { e.alive = false; S.kills++; S.score += 100 * S.wave; boom(e.pos, 2.3, true); } break; } }
         else if (!gone && !S.over && segHit(v3, b.pos, S.pos, 6.5)) { gone = true; hurt(9); }
-        if (!gone) for (let j = 0; j < NA; j++) { const a = A[j]; if (a.dead > 0 || Math.abs(a.pos.x - b.pos.x) > a.r + 40) continue; if (segHit(v3, b.pos, a.pos, a.r * 0.9)) { gone = true; sparks(b.pos, 8, 9, 6, 3, 70); emit(SMOKE, b.pos, 0, 0, 0, 0.8, 4, 0.5, 0.3, 0.2);
-            if (b.mine && --a.hp <= 0) { a.dead = 30; S.score += 10 * Math.ceil(a.r / 5); boom(a.pos, clamp(a.r / 9, 0.9, 4.2), false); } break; } }
-        if (!gone) for (let j = NA; j < RK.length; j++) { const a = RK[j]; if (segHit(v3, b.pos, a.pos, a.r * 0.9)) { gone = true; sparks(b.pos, 8, 9, 6, 3, 70); break; } }
+        if (!gone && cover) {
+          const a=cover.rock;
+          gone=true; sparks(b.pos,8,9,6,3,70);
+          if (b.mine && a.hp && --a.hp<=0) {
+            a.dead=30; S.score+=10*Math.ceil(a.r/5); boom(a.pos,clamp(a.r/9,0.9,4.2),false);
+          }
+        }
         if (gone) b.life = 0;
         q1.setFromUnitVectors(X, v1.copy(b.vel).normalize()); m4.compose(b.pos, q1, b.life > 0 ? one : zero); bolts.setMatrixAt(i, m4); }
       bolts.instanceMatrix.needsUpdate = true;
@@ -391,9 +558,13 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
       flashL.intensity *= Math.exp(-dt * 9); S.shake *= Math.exp(-dt * 3.5); S.flash *= Math.exp(-dt * 5); S.hurt *= Math.exp(-dt * 3);
       // ---- chase camera
       upv.set(0, 1, 0).applyQuaternion(ship.quaternion).lerp(Y, 0.55).normalize();
-      look.copy(S.pos).addScaledVector(fwd, -(19 + S.boost * 7)).addScaledVector(upv, 4.6);
+      look.copy(S.pos).addScaledVector(fwd, -(30 + S.boost * 8)).addScaledVector(upv, 4.6);
       const directed = !!stage.direct; const cinema = directed || (S.phase === 'takeoff' && cfg.takeoff);   // opening shot: trackside, then a swinging chase
-      if (!cinema) { camPos.lerp(look, 1 - Math.exp(-dt * 7)); rockPush(camPos, 16); } else if (directed) { const r = stage.direct(S, { E, AL, CAP, fwd, ship }); camPos.copy(r.pos); rockPush(camPos, 22); lookT.copy(r.at); cinFov = r.fov; cinFst = r.fstop; cinFocus = r.focus || 0; cinUp.copy(r.up || Y); } else {
+      if (!cinema) { if (S.t<=dt) camPos.copy(look);
+        else camPos.add(delta.subVectors(S.pos,prev)).lerp(look,1-Math.exp(-dt*11));
+        const wall=trace(S.pos,camPos,2);
+        if (wall) camPos.lerpVectors(S.pos,camPos,Math.max(0,wall.t-0.01));
+         } else if (directed) { const r = stage.direct(S, { E, AL, CAP, fwd, ship }); camPos.copy(r.pos); rockPush(camPos, 22); lookT.copy(r.at); cinFov = r.fov; cinFst = r.fstop; cinFocus = r.focus || 0; cinUp.copy(r.up || Y); } else {
         // cut sequence: low trackside pass -> ahead on the runway, ship rotates over the lens -> close on the burners -> widening climb
         cinUp.copy(Y); cinFocus = 0; const k = S.t0 || 0, id = k < 4.2 ? 0 : k < 6.6 ? 1 : k < 9.6 ? 2 : 3;
         if (id !== S.shotId) { S.shotId = id; S.ref = S.pos.clone(); camPos.copy(S.pos).addScaledVector(fwd, -20); }
@@ -413,8 +584,8 @@ export async function create({ renderer, W, H, q, base = null, cfg = {} }) {
         if (S.pos.y - START.y < 4 && S.speed > 8) for (let i = 0; i < 4; i++) { v3.set(-3, -2.3, (i % 2 ? 1 : -1) * 1.1).applyQuaternion(ship.quaternion).add(S.pos); rdir(v1).multiplyScalar(5); v1.y = Math.abs(v1.y) * 1.2 + 2; v1.addScaledVector(fwd, -S.speed * 0.25);
           emit(SMOKE, v3, v1.x, v1.y, v1.z, rnd(0.9, 1.8), rnd(6, 11), 0.9, 0.62, 0.58); }
       } else plumeL.intensity = 0;
-      camera.position.copy(camPos).add(v1.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(S.shake * 1.6)); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
-      camera.fov = cinema ? cinFov : 38 + S.boost * 10; camera.userData.lens = cinema ? { fstop: cinFst, focus: cinFocus || camera.position.distanceTo(S.pos), dofScale: 1.0 } : { fstop: 2.4, focus: 21 + S.boost * 7, dofScale: 1.0 }; camera.updateProjectionMatrix();
+      camera.position.copy(camPos).add(v1.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(S.shake * 0.55)); camera.up.copy(cinema ? cinUp : upv); camera.lookAt(cinema ? lookT : look.copy(S.pos).addScaledVector(fwd, 34).addScaledVector(upv, 0.6));
+      camera.fov = cinema ? cinFov : 38 + S.boost * 10; camera.userData.lens = cinema ? { fstop: cinFst, focus: cinFocus || camera.position.distanceTo(S.pos), dofScale: 1.0 } : { fstop: 2.4, focus: camera.position.distanceTo(S.pos), dofScale: 1.0 }; camera.updateProjectionMatrix();
       for (const r of rings) if (r.m.visible) r.m.quaternion.copy(camera.quaternion);
       cam.pos.copy(camera.position); cam.quat.copy(camera.quaternion); cam.up.copy(camera.up); cam.fov = camera.fov; cam.lens = camera.userData.lens;
       dome.position.copy(camera.position); domeU.uCam.value.copy(camera.position); partU.uScale.value = H / (2 * Math.tan(camera.fov * Math.PI / 360));

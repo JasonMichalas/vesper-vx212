@@ -18,7 +18,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
   const mark = Array.from({ length: 14 }, () => { const d = document.createElement('div'); d.className = 'g-mark'; document.body.appendChild(d); return d; });
   let paused = false, t = 0, tIntro = 0, last = performance.now(), fps = 60, fadeIn = 0;
   const show = h => { msg.innerHTML = h; msg.style.display = h ? '' : 'none'; };
-  show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Shatter asteroids for points.<br><br>W / S: pitch &nbsp; A / D: turn &nbsp; Shift: boost<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
+  show('<b>VESPER — ORBITAL STRIKE</b><br>Take off from the spaceport, climb to orbit, then destroy the drone waves.<br>Line up a drone until its brackets turn green. Hold Space to fire.<br><br>W / S: pitch &nbsp; A / D: turn &nbsp; Shift: boost<br>Space / click: fire &nbsp; P: pause &nbsp; R: restart &nbsp; Esc: skip intro<br><br><i>Press any key to begin</i>');
 
   // ---- sound: everything synthesised live
   let ac = null, mix = null, noise = null;
@@ -38,6 +38,7 @@ export async function startGame({ app, pipeline, q, gpu }) {
     if (mode === 'menu') { begin(); return; }
     if (k === 'escape' && mode === 'intro') { toSpace(); return; }
     if (mode !== 'space') return;
+    if (e.repeat && ['p','r','f'].includes(k)) return;
     if (k === 'p') { paused = !paused; show(paused ? '<b>Paused</b><br>P to resume' : ''); } else if (k === 'r') { s.reset(); S.started = true; paused = false; show(''); }
     else if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); keys.add(k); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
@@ -45,6 +46,10 @@ export async function startGame({ app, pipeline, q, gpu }) {
   cv.addEventListener('pointerdown', e => { if (mode === 'menu') { begin(); return; } drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 }; keys.add('mouse'); });
   addEventListener('pointermove', e => { if (drag) { drag.dx = Math.max(-1, Math.min(1, (e.clientX - drag.x) / 140)); drag.dy = Math.max(-1, Math.min(1, (e.clientY - drag.y) / 140)); } });
   addEventListener('pointerup', () => { drag = null; keys.delete('mouse'); });
+  cv.style.touchAction='none';
+  const release = () => { drag=null; keys.clear(); };
+  addEventListener('blur',release);
+  addEventListener('pointercancel',release);
   const axis = (a, b) => (a.some(k => keys.has(k)) ? 1 : 0) - (b.some(k => keys.has(k)) ? 1 : 0);
 
   loading.style.display = 'none';
@@ -63,10 +68,13 @@ export async function startGame({ app, pipeline, q, gpu }) {
     if (inSpace) {
       $('g-score').textContent = `SCORE ${S.score}`; $('g-wave').textContent = `WAVE ${S.wave}`; $('g-left').textContent = `HOSTILES ${S.left}`; $('g-shf').style.width = S.shield + '%'; $('g-shf').style.background = S.shield < 30 ? '#ff4630' : '#4fe0ff';
       warn.style.display = S.warn ? '' : 'none'; vig.style.opacity = S.hurt * 0.9;
-      const r = cv.getBoundingClientRect(); cross.style.display = ''; cross.style.left = (r.left + r.width / 2) + 'px'; cross.style.top = (r.top + r.height * 0.43) + 'px';
+      const r = cv.getBoundingClientRect(); cross.style.display = ''; const aim=S.sight?.clone().project(s.camera);
+      cross.style.left=(r.left+r.width*(0.5+(aim?.x || 0)*0.5))+'px';
+      cross.style.top=(r.top+r.height*(0.5-(aim?.y || 0)*0.5))+'px';
+      cross.classList.toggle('locked',!!S.lock?.alive);
       let n = 0; for (const e of s.enemies) { if (!e.alive || n >= mark.length) continue; const p = e.pos.clone().project(s.camera), m = mark[n++];
         if (p.z > 1) { m.style.display = 'none'; continue; } const off = Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95, x = Math.max(-0.92, Math.min(0.92, p.x)), y = Math.max(-0.92, Math.min(0.92, p.y));
-        m.style.display = ''; m.className = 'g-mark' + (off ? ' off' : ''); m.style.left = (r.left + (x * 0.5 + 0.5) * r.width) + 'px'; m.style.top = (r.top + (-y * 0.5 + 0.5) * r.height) + 'px'; m.textContent = off ? '' : Math.round(e.pos.distanceTo(S.pos)); }
+        m.style.display = ''; m.className = 'g-mark' + (off ? ' off' : e===S.lock ? ' locked' : ''); m.style.left = (r.left + (x * 0.5 + 0.5) * r.width) + 'px'; m.style.top = (r.top + (-y * 0.5 + 0.5) * r.height) + 'px'; m.textContent = off ? '' : Math.round(e.pos.distanceTo(S.pos)); }
       for (; n < mark.length; n++) mark[n].style.display = 'none';
     } else { cross.style.display = 'none'; for (const m of mark) m.style.display = 'none'; }
     hud.textContent = `${fps.toFixed(0)} fps - ${gpu.replace(/ANGLE \(|, D3D11\)| Direct3D11.*$/g, '')}`;

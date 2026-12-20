@@ -188,7 +188,8 @@ export async function create({ renderer, W, H, q }) {
     }
   }
   let nInst = 0;
-  const addSet = (geos, lists, cast) => geos.forEach((g, i) => { if (lists[i].length) { scene.add(instancedRocks(g, instMat, lists[i], R, { cast })); nInst += lists[i].length; } });
+  const belt = [];
+  const addSet = (geos, lists, cast) => geos.forEach((g, i) => { if (lists[i].length) { const mesh = instancedRocks(g, instMat, lists[i], R, { cast }); scene.add(mesh); belt.push(mesh); nInst += lists[i].length; } });
   addSet(vMid, sets.mid, true); addSet(vSm, sets.sm, true); addSet(vSm, sets.smf, false); addSet(vPb, sets.pb, true); addSet(vPb, sets.pbf, false); addSet(vTy, sets.ty, false);
   // a ring of fragments that travels and turns with the tumbling berg
   const tumGroup = new THREE.Group(); scene.add(tumGroup);
@@ -247,7 +248,7 @@ export async function create({ renderer, W, H, q }) {
     if (v.sh) setShadow(...v.sh);
   };
   const stage = {
-    scene, camera, views, fighter, atmos, flare, sky, heroes, external: false, focus: V3(0, 30, -700), ice: { geos: vMid, mat: instMat },
+    scene, camera, views, fighter, atmos, flare, sky, heroes, belt, tumGroup, external: false, focus: V3(0, 30, -700), ice: { geos: vMid, mat: instMat },
     look: { exposure: 1.0, bloom: 0.08, grain: 0.02, ca: 0.012, vignette: 0.45, contrast: 1.06, sat: 1.08, lift: [0, 0, 0], gain: [1, 1, 1] },
     params: {},
     setParams(p) { Object.assign(stage.params, p); },

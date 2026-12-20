@@ -30,7 +30,10 @@
   #g-cross { position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1.5px solid rgba(79,224,255,.7); border-radius: 50%; pointer-events: none; box-shadow: 0 0 8px rgba(79,224,255,.5); } #g-cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: #4fe0ff; border-radius: 50%; }
   #g-warn { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); color: #ff7a30; letter-spacing: .25em; font-size: 15px; display: none; text-shadow: 0 0 12px #ff5a10; }
   #g-hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,40,20,.55)); }
-  .g-mark { position: fixed; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 1.5px solid #ff5a3a; pointer-events: none; font-size: 10px; color: #ff9a80; text-align: center; padding-top: 48px; box-sizing: border-box; clip-path: polygon(0 0,35% 0,35% 8%,8% 8%,8% 35%,0 35%, 0 65%,8% 65%,8% 92%,35% 92%,35% 100%,0 100%, 65% 100%,65% 92%,92% 92%,92% 65%,100% 65%,100% 100%, 100% 35%,92% 35%,92% 8%,65% 8%,65% 0,100% 0); border-width: 0; background: none; }
+  .g-mark { position:fixed; width:34px; height:34px; margin:-17px 0 0 -17px; pointer-events:none; font:11px monospace; color:#ffb19b; text-shadow:0 1px 3px #000; text-align:center; padding-top:37px; box-sizing:border-box; }
+  .g-mark:not(.off)::before {content:'';position:absolute;inset:0 0 auto;height:30px;border:2px solid currentColor;clip-path:polygon(0 0,28% 0,28% 12%,72% 12%,72% 0,100% 0,100% 28%,88% 28%,88% 72%,100% 72%,100% 100%,72% 100%,72% 88%,28% 88%,28% 100%,0 100%,0 72%,12% 72%,12% 28%,0 28%);}
+  .g-mark.locked,#g-cross.locked { color:#6affba;border-color:#6affba; }
+  #g-cross.locked::after {background:#6affba;}
   .g-mark.off { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: #ff5a3a; border-radius: 50%; clip-path: none; padding: 0; box-shadow: 0 0 10px #ff5a3a; }
   #g-fade { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
   #g-cap { position: fixed; left: 50%; bottom: 12%; transform: translateX(-50%); text-align: center; color: #fff; letter-spacing: .22em; font-size: 15px; text-shadow: 0 0 12px rgba(0,0,0,.7); opacity: 0; transition: opacity 1s; pointer-events: none; } #g-cap small { opacity: .6; letter-spacing: .1em; font-size: 11px; }
@@ -40,7 +43,12 @@
   body.idle #ui, body.idle #hud { opacity: 0; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+{ "imports": {
+  "./src/game.js": "./src/game.js?v=flight4",
+  "./src/stages/iceduel.js": "./src/stages/iceduel.js?v=flight4",
+  "./src/stages/asteroids.js": "./src/stages/asteroids.js?v=flight4",
+  "./src/stages/combat.js": "./src/stages/combat.js?v=flight4",
+  "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
 </head>
 <body>
